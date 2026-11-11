@@ -615,6 +615,7 @@ void OctTree::select()
 {
 	make_current();
 	scale();
+	eyept=TheScene->vpoint;
 	visit(&OctNode::select);
 }
 
@@ -739,10 +740,15 @@ double OctTree::test_surface(Point &p)
 Point OctTree::point(OctNode *n)
 {
     make_current();
-    Point gp=TheScene->epoint-TheScene->spoint-origin;
-    //Point gp=TheScene->gpoint-origin;
+    // returns the point in tree-local (galaxy) coords: the same frame
+    // System::origin uses for a system that is a child of the galaxy.
+    // n->point() depends on the eye position, so evaluate it from the eye
+    // captured in select() (TheScene->vpoint may belong to another object)
+    Point vsave=TheScene->vpoint;
+    TheScene->vpoint=eyept;
     selpt=n->point();
-	return gp-selpt;
+    TheScene->vpoint=vsave;
+	return selpt;
 }
 
 //-------------------------------------------------------------
@@ -1097,10 +1103,19 @@ int StarNode::brightest(Point &vmax)
 
 	int nstars=stars(mpt);
 
+	// beyond fgfar no foreground stars are drawn, only background sprites.
+	// Pick this cell only if render() draws star sprites for it (not dust
+	// or cloud sprites), at the position of its first drawn star. This is
+	// what makes stars selectable from outside the galaxy.
 	double d=mpt.distance(TheScene->vpoint);
 	if(d>galaxy->fgfar){
+		int found=bg_star(vmax,mpt,nstars);
 		lastn=seed;
-	    return 0;
+	    return found;
+	}
+	if(nstars<1){ // empty cell: nothing to pick (vmax would be unset)
+		lastn=seed;
+		return 0;
 	}
 
 	int j=2;
@@ -1127,6 +1142,68 @@ int StarNode::brightest(Point &vmax)
 	}
 	lastn=seed;
     return 1;
+}
+
+//-------------------------------------------------------------
+// StarNode::bg_star() background (d>fgfar) star for selection
+// - must be called right after randomize() (uses the same lastn)
+// - mirrors the sprite choice in StarNode::render(); keep them in sync
+// - galaxy.frag uses sprite cell floor(indx/4) on the diagonal, so
+//   indx<4 draws the star sprite and indx>=4 draws cloud/dust sprites
+// - returns 0 if the cell draws no star sprites, else 1 with v set to
+//   the first background star render() draws for the cell
+//-------------------------------------------------------------
+int StarNode::bg_star(Point &v, Point &mpt, int nstars)
+{
+	StarTree *galaxy=(StarTree*)octree;
+	if(!galaxy->render_bg() || galaxy->bgpt1<=0)
+		return 0;
+	double dns=density()*octree->density_scale;
+	if(dns<=0)
+		return 0;
+
+	double rvals[8];
+	for (int j=0;j<8;j++)
+		rvals[j]=0.5+RAND(j);
+
+	// render() reads Radius after set_surface(), which sets it to the
+	// spherical radius of the noise point (v*nscale)
+	Point np=(mpt/octree->gscale)*octree->nscale;
+	double rad=np.length();
+
+	double delta=octree->dispersion*size();
+	double indx;
+	double sf=rvals[0]-0.5;
+	double nd=0.5*galaxy->nova_density;
+	if(nd>0 && sf+nd>0.5){ // novas and dust
+		sf*=pow(dns,2)*(0.5+sqrt(rad));
+		nstars=1+2*rvals[1];
+		if(sf>0.4){
+			double g=0.5+galaxy->bg_random*(rvals[5]-0.5);
+			g*=(0.2+rad*rad);
+			if(g>0.4 && sf <0.7){ // dust sprite
+				indx=floor(2+rvals[3]*14);
+				delta*=4;
+			}
+			else{ // star cluster
+				indx=0;
+				delta*=2;
+			}
+		}
+		else // single star
+			indx=1;
+	}
+	else // background sprites
+		indx=rvals[2]>0.5?4:3;
+
+	if(indx>=4 || galaxy->bg_density*nstars<1)
+		return 0;
+
+	int j=2; // render()'s star loop starts at RAND(2)
+	v.x=mpt.x+delta*RAND(j++);
+	v.y=mpt.y+delta*RAND(j++);
+	v.z=mpt.z+delta*RAND(j++);
+	return 1;
 }
 
 //-------------------------------------------------------------
@@ -1412,10 +1489,17 @@ void StarTree::scale()
 //-------------------------------------------------------------
 void StarTree::draw_selpt()
 {
-	glPushAttrib(GL_CURRENT_BIT);
-    Color c=Color(1,1,0);
-    glColor3d(c.red(),c.green(),c.blue());
-  	glPointSize(5.0f*fgscale);
+	// called from Galaxy::render_object() inside the galaxy matrix (selpt
+	// is tree-local) with the galaxy sprite state still set. Set every
+	// sprite attribute explicitly; otherwise the marker inherits the last
+	// star's sprite (often a dust cloud) and size
+	glPushAttrib(GL_CURRENT_BIT|GL_POINT_BIT|GL_ENABLE_BIT|GL_DEPTH_BUFFER_BIT);
+	glDisable(GL_DEPTH_TEST);
+	double pts=24;
+	if(Render.draw_shaded()) // index 0 = star sprite, no rotation
+		glVertexAttrib4d(GLSLMgr::TexCoordsID, 0.001, 0, pts, 0.5);
+  	glPointSize(pts);
+	glColor4d(1,1,0,1);
 	glBegin(GL_POINTS);
 	glVertex3dv((double*)(&selpt));
 	glEnd();
@@ -1453,6 +1537,7 @@ void StarTree::select()
     glDisable(GL_DEPTH_TEST);
 	glDisable(GL_POINT_SMOOTH);
   	//glPointSize(1.0f*fgscale);
+	eyept=TheScene->vpoint;
 	visit(&OctNode::select);
     glEnable(GL_DEPTH_TEST);
 	glPointSize(1.0f);

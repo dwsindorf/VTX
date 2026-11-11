@@ -1417,8 +1417,8 @@ void Galaxy::set_focus(Point &p)
 	int stars=system->stars();
 	int planets=system->planets();
 
-    Point vp=Point(0,0,0)-TheScene->spoint;
-    TheScene->set_istring("System dist:%g ly Stars:%d Planets:%d",p.distance(vp)/LY,stars,planets);
+    // p and the eye are both galaxy-local
+    TheScene->set_istring("System dist:%g ly Stars:%d Planets:%d",p.distance(tree->eyept)/LY,stars,planets);
     delete system;
 }
 
@@ -1431,7 +1431,9 @@ void Galaxy::move_focus(Point &selm)
 	TheScene->set_changed_view();
 	TheScene->views_mark();
 
-	TheScene->spoint=Point(0,0,0)-selm;
+	// selm is galaxy-local; in GLOBAL view the eye sits at spoint in the
+	// galaxy frame (Galaxy::set_ref() then View::model_ref() translate)
+	TheScene->spoint=selm;
 
 	TheScene->viewtype=GLOBAL;
 	TheScene->viewobj=0;
@@ -1448,8 +1450,11 @@ int Galaxy::selection_pass()
 {
     clr_selected();
 
+    // stars are pickable from inside or outside the galaxy: from outside
+    // (or beyond fgfar) a pick lands on the nearest star cell's center
+    // (see StarNode::brightest())
     if(TheScene->far_pass()){
-     	if(TheScene->containsViewobj(this) && tree->inside())
+     	if(TheScene->containsViewobj(this))
         	set_selected();
     }
     return selected();
@@ -1648,9 +1653,7 @@ bool Galaxy::setProgram(){
 void Galaxy::render()
 {
 	if(TheScene->far_pass() && isEnabled() && included()){
-		render_object();
-		if(TheScene->focusobj==this) // highlight selected star
-		    tree->draw_selpt();
+		render_object(); // also highlights the selected star
 	}
 	else
 		Orbital::render(); // render children
@@ -1694,6 +1697,8 @@ void Galaxy::render_object()
 		glBindTexture(GL_TEXTURE_2D, star_image[1]);
 	}
 	DensityCloud::render_object();
+	if(TheScene->focusobj==this) // highlight selected star (tree-local)
+	    tree->draw_selpt();
 	glActiveTextureARB(GL_TEXTURE0);
 	glDisable(GL_VERTEX_PROGRAM_POINT_SIZE);
 	TheScene->popMatrix();
@@ -6672,9 +6677,9 @@ void Planetoid::newRocky(Planetoid *planet, int gtype){
     }
 	//str+=randFeature(RND_FRACTAL);
 
-    if(set_layers==0){
+    if(set_layers==0){  //auto
     	double rf=r[10];
-    	num_layers=1+2*rf*TheScene->generate_quality;
+    	num_layers=1+1.5*rf*TheScene->generate_quality;
 		//num_layers=num_layers>max_layers?max_layers:num_layers;
 		//num_layers+=1;
     }

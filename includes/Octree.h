@@ -119,6 +119,7 @@ public:
 	Point point();
 	int stars(Point &mpt);
 	int brightest(Point &mpt);
+	int bg_star(Point &v, Point &mpt, int nstars);
 };
 
 //************************************************************
@@ -168,7 +169,8 @@ public:
 	double minsize;
 	double fullsize;
 	Point  origin;
-	Point  selpt;
+	Point  selpt;   // selected point (tree-local coords)
+	Point  eyept;   // eye position (tree-local) captured in the last select()
 
 	void sortNodes();
 

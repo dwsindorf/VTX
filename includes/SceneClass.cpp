@@ -950,8 +950,6 @@ void Scene::open(char *fn)
 			viewobj=frame->vobj;
 		frame->restore(this);
 	}
-	cout<<viewobj->typeName() << "  ht:"<<height/FEET<<" gndlvl:"<<gndlvl/FEET<<endl;
-
 	scene_objects=total_objs();
 
 	status=stat;
@@ -969,6 +967,8 @@ void Scene::open(char *fn)
 	objects->visitAll(&Object3D::init);
 
 	if(viewobj){
+		//cout<<viewobj->typeName() << "  ht:"<<height/FEET<<" gndlvl:"<<gndlvl/FEET<<endl;
+
 	    radius=height+gndlvl+viewobj->radius();
 		viewobj->init_view();
 		set_obj_path();
@@ -1931,7 +1931,9 @@ void Scene::change_view(int v)
 		break;
 	}
 	if(focusobj){
-		if(!changed_view() && focusobj == viewobj){
+		// a galaxy pick always goes through init_view(), which builds the
+		// star system at the selected point (Galaxy::addNewSystem())
+		if(!changed_view() && focusobj == viewobj && focusobj->type()!=ID_GALAXY){
 			set_changed_position();
 			focusobj->move_focus(selm);
 			views->add(this);
@@ -2052,7 +2054,9 @@ TNsubr *Scene::subr_expr(char *s, TNode *r)
 void Scene::set_viewobj(ObjectNode *obj)
 {
     if(!obj){
+		// e.g. Galaxy::move_focus() jumping to a star: no view object
 		focusobj=selobj=viewobj=0;
+		return;
     }
 	else if(obj !=viewobj){
 		viewobj=obj;
@@ -2405,11 +2409,15 @@ void Scene::select()
 void *Scene::select_pass()
 {
 	GLuint selz=0xffffffff;
-	GLuint selectBuff[256];
+	// large enough for galaxy star-cell picks: viewed from outside, many
+	// cells fall inside the pick window and a small buffer overflows
+	// (glRenderMode returns -1 and every hit is lost)
+	const GLsizei SELBUFSIZE=1<<16;
+	static GLuint selectBuff[SELBUFSIZE];
 	GLuint *hit;
 	GLint n=0,i;
 
-	glSelectBuffer(256, selectBuff);
+	glSelectBuffer(SELBUFSIZE, selectBuff);
 
 	glRenderMode(GL_SELECT);
 

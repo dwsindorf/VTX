@@ -1,31 +1,32 @@
 Scene() {
 	View{
 		view=SURFACE;
-		phi=17.347;
-		theta=81.6099;
-		height=8505.92 ft;
-		gndlvl=335.532 ft;
-		time=3769.3;
+		phi=17.3248;
+		theta=79.7537;
+		height=5584.91 ft;
+		gndlvl=6462.16 ft;
+		time=2196.46;
 		vstride=0.02;
 		hstride=1;
 		astride=1;
 		zoom=0.0015;
 		minh=5.68182e-10;
-		heading=197;
-		tilt=6;
-		angle=-8;
+		heading=170;
+		tilt=4;
 		fov=35;
 		gstride=586570;
 		viewobj=Universe.1.Galaxy.2.System.1.Planet.1;
 	}
 	View{
-		height=13226.2 ft;
-		time=5838.22;
-		heading=183;
-		tilt=-1;
-		angle=-15;
-		minr=0.00150006;
-		radius=0.00150257;
+		time=-25186.1;
+		delt=18.3232;
+		heading=167;
+		tilt=2;
+		angle=1;
+		minr=0.00150122;
+	}
+	View{
+		tilt=4;
 	}
 	Universe {
 		Galaxy(9000) {
@@ -70,7 +71,7 @@ Scene() {
 				Color(1.00,0.97,0.82),
 				Color(1.00,1.00,1.00)
 				);
-			bands("galaxytex",ACHNL|CLAMP|DECAL|REPLACE,64,Color(0,0,0,0),Color(0.122,0.173,0.302,0.545),Color(0.627,0.675,0.875),Color(0.2,0.275,0.373,0),
+			bands("galaxytex",ACHNL|BLEND|CLAMP|DECAL|REPLACE,64,Color(0,0,0,0),Color(0.122,0.173,0.302,0.545),Color(0.627,0.675,0.875),Color(0.2,0.275,0.373,0),
 				Color(0.522,0.424,0.427),
 				Color(0.875,0.718,0.675),
 				Color(0.973,0.804,0.702),
@@ -115,19 +116,17 @@ Scene() {
 					ambient=Color(1,1,1,0.07);
 					day=1;
 					hscale=0.001;
-					ocean.auto=1;
-					ocean.state=2;
-					phase=319.356;
-					rot_phase=116.618;
+					phase=180;
+					rot_phase=121.932;
 					shadow=Color(0,0,0,0.44);
 					shine=23.2085;
 					specular=Color(1,1,1,0.35);
 					year=30;
-					bands("saturn3",ACHNL|DECAL|NORM|REPLACE,64,Color(0,0,0),Color(0.675,0.4,0),Color(1,0.875,0.275),Color(0.502,0.251,0,0.714),
-						Color(0.471,0.957,0.471,0.451),
-						Color(0.988,0.773,0.004));
-					bands("dessert",ACHNL|DECAL|REPLACE,16,0.2,0.6,Color(1,0.643,0.094,0.6),Color(1,0.894,0.494),
+					bands("dessert",ACHNL|BLEND|DECAL|REPLACE,16,0.2,0.6,Color(1,0.643,0.094,0.6),Color(1,0.894,0.494),
 						Color(0.302,0.082,0.082));
+					bands("yellow-black",ACHNL|BLEND|CLAMP|DECAL|NORM|REPLACE,16,Color(0.969,0.91,0.616,0),Color(1,0.875,0.275,0.384),Color(0.925,0.482,0.039),Color(0.675,0.082,0.035),
+						Color(0.173,0,0.055),
+						Color(0.075,0.02,0.02));
 					Surface{
 						mp=noise(0,10,1);
 						m2=noise(GRADIENT|UNS,5.2,7,1,0.5,2,1,1,0,0);
@@ -135,22 +134,24 @@ Scene() {
 						terrain=map(mp,-0.3,0.5)
 								layer(MORPH,0,0.4)
 									[
-									Texture("saturn3",BORDER|TEX,14.5304,1.08332,1,0.44448,1,2,1,0,0,1,0.05556,0.16668)+
-									Texture("rock_stones",BUMP|TEX,512,-1.77792,2,0,3,2,1,0,0,0,0,0)+Z(noise(GRADIENT|NABS,7,8,0.15,0.5,2,0.57,0.34,0,0.9))
+									Texture("yellow-black",BORDER|TEX,14.5304,1.08332,1,0.22224,1,2,1,0,0,1,0.05556,0.16668)+
+									Texture("rock_stones",BUMP|TEX,512.071,-1.77792,2,0,3,2,1,0,0,0,0,0)+Z(noise(SIMPLEX|NABS|SQR,7,8,0.479,0.5,2,0.342,-0.266,0.712,2,1e-06))
 									]
 								layer(MESH,0)
-									[Z(craters(ID1,2,0.1,0.1,0.8))
+									[Z(craters(ID1,2,0.1,0.1,0.8,1,0.8,1,1,0.5,1,0.8,0.6,0.2,0,0.5,0))
 									+
 									Texture("dessert",BORDER|LINEAR|NORM|TEX,32,2,1,0,1,2,1,0,0,0.47224,0.05556,0.16668)]
 								;
 					}
 					Sky(0.00153842) {
-						color=Color(0,0.9,1,0);
+						color=Color(0,0.9,1,0.86);
 						day=1;
 						density=0.2;
 						haze.color=Color(1,1,1,0);
 						name="Sky";
+						redden=0.3836;
 						rseed=0.991133;
+						shine=2.24796;
 						specular=Color(1,1,1);
 						twilight.max=0.179033;
 						twilight.min=-0.227325;
