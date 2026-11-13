@@ -120,7 +120,15 @@ enum {
     ID_CBIAS_SLDR,
     ID_CBIAS_TEXT,
     ID_COLOR_EXPR,
+    ID_DUST_EXPR,
+    ID_MILKYWAY_EXPR,
     ID_COLORS,
+    ID_SKY_EXPOSURE_SLDR,
+    ID_SKY_EXPOSURE_TEXT,
+    ID_SKY_STARS_SLDR,
+    ID_SKY_STARS_TEXT,
+    ID_SKY_BAND_SLDR,
+    ID_SKY_BAND_TEXT,
 };
 
 
@@ -132,6 +140,8 @@ EVT_TEXT_ENTER(ID_NAME_TEXT,VtxGalaxyTabs::OnNameText)
 
 EVT_TEXT_ENTER(ID_NOISE_EXPR,VtxGalaxyTabs::OnChangedDensityExpr)
 EVT_TEXT_ENTER(ID_COLOR_EXPR,VtxGalaxyTabs::OnChangedColorExpr)
+EVT_TEXT_ENTER(ID_DUST_EXPR,VtxGalaxyTabs::OnChangedSkyExpr)
+EVT_TEXT_ENTER(ID_MILKYWAY_EXPR,VtxGalaxyTabs::OnChangedSkyExpr)
 
 EVT_BUTTON(ID_DEFAULT,VtxGalaxyTabs::OnSetDefault)
 
@@ -145,6 +155,9 @@ SET_SLIDER_EVENTS(NOVA_SIZE,VtxGalaxyTabs,NovaSize)
 SET_SLIDER_EVENTS(NOVA_DENSITY,VtxGalaxyTabs,NovaDensity)
 SET_SLIDER_EVENTS(FAR_DENSITY,VtxGalaxyTabs,FarDensity)
 SET_SLIDER_EVENTS(FAR_RANDOM,VtxGalaxyTabs,FarRandom)
+SET_SLIDER_EVENTS(SKY_EXPOSURE,VtxGalaxyTabs,SkyExposure)
+SET_SLIDER_EVENTS(SKY_STARS,VtxGalaxyTabs,SkyStars)
+SET_SLIDER_EVENTS(SKY_BAND,VtxGalaxyTabs,SkyBand)
 
 
 SET_SLIDER_EVENTS(DENSITY,VtxGalaxyTabs,Density)
@@ -251,6 +264,10 @@ bool VtxGalaxyTabs::Create(wxWindow* parent,
     AddStarsTab(page);
     AddPage(page,wxT("Render"),false);
 
+    page=new wxPanel(this,wxID_ANY);
+    AddSkyTab(page);
+    AddPage(page,wxT("Sky"),false);
+
     return true;
 }
 
@@ -289,11 +306,13 @@ void VtxGalaxyTabs::AddStarsTab(wxWindow *panel){
 
 	NearSizeSlider=new SliderCtrl(panel,ID_NEAR_SIZE_SLDR,"Near",LABEL2, VALUE2,SLIDER2);
 	NearSizeSlider->setRange(0,5);
+	NearSizeSlider->slider->SetToolTip("Near star size\nOutside view: largest size of the foreground (near) stars\nNight sky: how much brighter stars grow in size");
 
 	star_size->Add(NearSizeSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	FarSizeSlider=new SliderCtrl(panel,ID_FAR_SIZE_SLDR,"Far",LABEL2, VALUE2,SLIDER2);
 	FarSizeSlider->setRange(0,5);
+	FarSizeSlider->slider->SetToolTip("Far star size\nOutside view: size of the background star sprites\nNight sky: base size of all stars and star cloud points");
 
 	star_size->Add(FarSizeSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 	star_size->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
@@ -303,11 +322,13 @@ void VtxGalaxyTabs::AddStarsTab(wxWindow *panel){
 
 	NovaSizeSlider=new SliderCtrl(panel,ID_NOVA_SIZE_SLDR,"Size",LABEL2, VALUE2,SLIDER2);
 	NovaSizeSlider->setRange(0,5);
+	NovaSizeSlider->slider->SetToolTip("Size of the glow sprite drawn around nova (glowing) stars");
 
 	nova_stars->Add(NovaSizeSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	NovaDensitySlider=new SliderCtrl(panel,ID_NOVA_DENSITY_SLDR," % ",LABEL2, VALUE2,SLIDER2);
 	NovaDensitySlider->setRange(0,1,0,100);
+	NovaDensitySlider->slider->SetToolTip("Percentage of the brightest stars drawn with a glow sprite");
 
 	nova_stars->Add(NovaDensitySlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 	nova_stars->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
@@ -319,10 +340,12 @@ void VtxGalaxyTabs::AddStarsTab(wxWindow *panel){
 
 	NearMaxSlider=new SliderCtrl(panel,ID_NEAR_MAX_SLDR,"Near",LABEL2, VALUE2,SLIDER2);
 	NearMaxSlider->setRange(10,500);
+	NearMaxSlider->slider->SetToolTip("Near distance (ly)\nOutside view: stars closer than this are drawn as individual\nforeground stars (fading out toward this distance)\nNight sky: radius of the local star field; out to this distance every\ndirection has at least the star density around the eye, so views\nout of the thin disk still have nearby stars");
 	hline->Add(NearMaxSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	NearRandomSlider=new SliderCtrl(panel,ID_NEAR_RANDOM_SLDR,"Size",LABEL2, VALUE2,SLIDER2);
 	NearRandomSlider->setRange(0.5,4);
+	NearRandomSlider->slider->SetToolTip("Random variation of star sizes");
 	hline->Add(NearRandomSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	stars->Add(hline,0,wxALIGN_LEFT|wxALL,0);
@@ -331,10 +354,12 @@ void VtxGalaxyTabs::AddStarsTab(wxWindow *panel){
 
 	FarDensitySlider=new SliderCtrl(panel,ID_FAR_DENSITY_SLDR,"Far",LABEL2, VALUE2,SLIDER2);
 	FarDensitySlider->setRange(1,5);
+	FarDensitySlider->slider->SetToolTip("Far density\nOutside view: background stars drawn per cell (multiplier)\nNight sky: number of faint unresolved star cloud points along\nthe Milky Way (x25000); doesn't add stars away from the band");
 	hline->Add(FarDensitySlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	FarRandomSlider=new SliderCtrl(panel,ID_FAR_RANDOM_SLDR,"Dust",LABEL2, VALUE2,SLIDER2);
 	FarRandomSlider->setRange(0.0,4);
+	FarRandomSlider->slider->SetToolTip("Dust\nOutside view: random brightness variation of background stars\nNight sky: dust strength (dark lanes, reddening, star dimming);\nthe dust shape is the Sky tab Dust expression");
 	hline->Add(FarRandomSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	stars->Add(hline,0,wxALIGN_LEFT|wxALL,0);
@@ -363,17 +388,80 @@ void VtxGalaxyTabs::AddStarsTab(wxWindow *panel){
 
 	CMixSlider=new SliderCtrl(panel,ID_CMIX_SLDR,"Intensity",LABEL2, VALUE2,SLIDER2);
 	CMixSlider->setRange(0,1);
+	CMixSlider->slider->SetToolTip("Color intensity: how saturated star colors are (0: white)");
 
 	hline->Add(CMixSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	CBiasSlider=new SliderCtrl(panel,ID_CBIAS_SLDR,"Bias",LABEL2, VALUE2,SLIDER2);
 	CBiasSlider->setRange(0,2);
+	CBiasSlider->slider->SetToolTip("Color bias: scales the color expression value before the color list lookup");
 	hline->Add(CBiasSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	hline->SetMinSize(wxSize(LINE_WIDTH-TABS_BORDER,LINE_HEIGHT));
 
 	color->Add(hline, 0, wxALIGN_LEFT|wxALL,0);
 	boxSizer->Add(color, 0, wxALIGN_LEFT|wxALL,0);
+}
+
+//-------------------------------------------------------------
+// VtxGalaxyTabs::AddSkyTab() night sky controls
+// - used for views from inside the star disk (e.g. a system in a
+//   spiral arm); the Render tab controls the view from outside
+//-------------------------------------------------------------
+void VtxGalaxyTabs::AddSkyTab(wxWindow *panel){
+    wxBoxSizer* topSizer = new wxBoxSizer(wxVERTICAL);
+    panel->SetSizer(topSizer);
+
+    wxBoxSizer *boxSizer = new wxBoxSizer(wxVERTICAL);
+	topSizer->Add(boxSizer, 0, wxALIGN_CENTER_HORIZONTAL|wxALL, 5);
+
+	wxBoxSizer* camera = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Exposure (magnitudes beyond naked eye)"));
+	wxBoxSizer *hline=camera;
+	SkyExposureSlider=new SliderCtrl(panel,ID_SKY_EXPOSURE_SLDR,"Exposure",LABEL2, VALUE2,SLIDER2);
+	SkyExposureSlider->setRange(0,10);
+	SkyExposureSlider->slider->SetToolTip("Camera exposure in magnitudes beyond the naked eye limit (0)\nLonger exposures show fainter stars and brighten the Milky Way band\n(like a long exposure astro photo)");
+	hline->Add(SkyExposureSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	camera->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
+	boxSizer->Add(camera, 0, wxALIGN_LEFT|wxALL,0);
+
+	wxBoxSizer* stars = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Stars"));
+	hline=stars;
+	SkyStarsSlider=new SliderCtrl(panel,ID_SKY_STARS_SLDR,"Density",LABEL2, VALUE2,SLIDER2);
+	SkyStarsSlider->setRange(0,20);
+	SkyStarsSlider->slider->SetToolTip("Star density: multiplies the number of individually visible stars\neverywhere in the sky; doesn't change the Milky Way brightness\n(Render tab Far adds unresolved star cloud points along the band)");
+	hline->Add(SkyStarsSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	stars->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
+	boxSizer->Add(stars, 0, wxALIGN_LEFT|wxALL,0);
+
+	wxBoxSizer* band = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Milky Way (light: expression of DENSITY)"));
+	SkyBandSlider=new SliderCtrl(panel,ID_SKY_BAND_SLDR,"Bright",LABEL2, VALUE2,SLIDER2);
+	SkyBandSlider->setRange(0,4);
+	SkyBandSlider->slider->SetToolTip("Milky Way brightness (light from unresolved stars)");
+	band->Add(SkyBandSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	MilkyWayExpr=new ExprTextCtrl(panel,ID_MILKYWAY_EXPR,"Light",LABEL2,LINE_WIDTH-LABEL2-20);
+	MilkyWayExpr->text->SetToolTip("Milky Way light at each point (DENSITY: galaxy star density)\nnoise() here adds clumpy star clouds");
+	band->Add(MilkyWayExpr->getSizer(), 0, wxALIGN_LEFT|wxALL,2);
+	band->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
+	boxSizer->Add(band, 0, wxALIGN_LEFT|wxALL,0);
+
+	// dust shape, coordinates as in the noise function; strength:
+	// Render tab "Dust"
+	wxBoxSizer* dust = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Dust shape (strength: Render tab Dust)"));
+	DustExpr=new ExprTextCtrl(panel,ID_DUST_EXPR,"Dust",LABEL2,LINE_WIDTH-LABEL2-20);
+	DustExpr->text->SetToolTip("Dust cloud shape near the disk mid plane (units of 1000 ly)\n"
+		"Evaluated per pixel; only the shape matters: the value range is\n"
+		"normalized, so amplitude, offset, UNS and NORM have no effect.\n"
+		"Upper half of the range becomes dust clouds.\n"
+		"Lower start = larger clouds (start 2, L 2: ~250 ly)");
+	dust->Add(DustExpr->getSizer(), 0, wxALIGN_LEFT|wxALL,2);
+	dust->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
+	boxSizer->Add(dust, 0, wxALIGN_LEFT|wxALL,0);
+
+	boxSizer->Add(new wxStaticText(panel,wxID_ANY,
+		wxT("Used inside the galaxy. The Render tab also sets star sizes,\n"
+		    "glowing stars (nova), the local star field (near), star clouds\n"
+		    "along the Milky Way (far), dust lanes and star color.")),
+		0,wxALIGN_LEFT|wxALL,5);
 }
 
 //-------------------------------------------------------------
@@ -734,6 +822,9 @@ void VtxGalaxyTabs::invalidateRender(){
 	tree->nova_density=NovaDensitySlider->getValue();
 	tree->bg_density=FarDensitySlider->getValue();
 	tree->bg_random=FarRandomSlider->getValue();
+	tree->sky_exposure=SkyExposureSlider->getValue();
+	tree->sky_stars=SkyStarsSlider->getValue();
+	tree->sky_band=SkyBandSlider->getValue();
 
 	tree->color_mix=CMixSlider->getValue();
 	tree->color_bias=CBiasSlider->getValue();
@@ -785,6 +876,9 @@ void VtxGalaxyTabs::setObjAttributes()
 
 	tree->bg_density=FarDensitySlider->getValue();
 	tree->bg_random=FarRandomSlider->getValue();
+	tree->sky_exposure=SkyExposureSlider->getValue();
+	tree->sky_stars=SkyStarsSlider->getValue();
+	tree->sky_band=SkyBandSlider->getValue();
 
 	galaxy->setNoiseFunction((char*)NoiseExpr->GetValue().ToAscii());
 	galaxy->applyNoiseFunction();
@@ -850,6 +944,9 @@ void VtxGalaxyTabs::getObjAttributes()
 	updateSlider(FarSizeSlider,tree->bgpt1);
 	updateSlider(FarDensitySlider,tree->bg_density);
 	updateSlider(FarRandomSlider,tree->bg_random);
+	updateSlider(SkyExposureSlider,tree->sky_exposure);
+	updateSlider(SkyStarsSlider,tree->sky_stars);
+	updateSlider(SkyBandSlider,tree->sky_band);
 
 	updateSlider(NearRandomSlider,tree->fg_random);
 	updateSlider(NovaSizeSlider,tree->nova_size);
@@ -863,6 +960,10 @@ void VtxGalaxyTabs::getObjAttributes()
 
 	galaxy->getColorFunction(buff);
 	ColorExpr->SetValue(buff);
+	galaxy->getSkyFunction("dust.expr",buff);
+	DustExpr->SetValue(buff);
+	galaxy->getSkyFunction("milkyway.expr",buff);
+	MilkyWayExpr->SetValue(buff);
 
 	updateSlider(CMixSlider,tree->color_mix);
 	updateSlider(CBiasSlider,tree->color_bias);
@@ -1097,6 +1198,14 @@ void VtxGalaxyTabs::OnElyptical(wxCommandEvent& event)
 
 void VtxGalaxyTabs::OnChangedDensityExpr(wxCommandEvent& event){
 	setObjAttributes();
+}
+void VtxGalaxyTabs::OnChangedSkyExpr(wxCommandEvent& event){
+	Galaxy *galaxy=(Galaxy*)object();
+	if(event.GetId()==ID_DUST_EXPR)
+		galaxy->setSkyFunction("dust.expr",(char*)DustExpr->GetValue().ToAscii());
+	else
+		galaxy->setSkyFunction("milkyway.expr",(char*)MilkyWayExpr->GetValue().ToAscii());
+	TheView->set_changed_detail();
 }
 void VtxGalaxyTabs::OnChangedColorExpr(wxCommandEvent& event){
 	Galaxy *galaxy=(Galaxy*)object();

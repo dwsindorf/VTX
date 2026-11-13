@@ -169,6 +169,7 @@ VtxFrame::VtxFrame(wxFrame *frame, const wxString& filename, const wxPoint& pos,
     , m_hover_start(0)
     , m_tip(0)
     , m_tip_text(0)
+    , m_hover_win(0)
 {
 	::wxInitAllImageHandlers();
 
@@ -466,30 +467,102 @@ void VtxFrame::update_tooltip()
        m_tbar1->GetClientRect().Contains(m_tbar1->ScreenToClient(::wxGetMousePosition()))))
         tool=m_hover_tool=0;
     if(!tool){
-        hide_tooltip();
+        update_control_tip();
         return;
     }
+    m_hover_win=0;
     wxLongLong t=::wxGetLocalTimeMillis()-m_hover_start;
     if(t>=TIP_SHOW)
         hide_tooltip();
     else if(t>=TIP_DELAY && !(m_tip && m_tip->IsShown()) && !tool->GetShortHelp().IsEmpty()){
-        if(!m_tip){
-            m_tip=new wxPopupWindow(this, wxBORDER_SIMPLE);
-            m_tip->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_INFOBK));
-            m_tip_text=new wxStaticText(m_tip, wxID_ANY, wxEmptyString, wxPoint(4,2));
-            m_tip_text->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_INFOTEXT));
-            m_tip_text->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_INFOBK));
-        }
-        m_tip_text->SetLabel(tool->GetShortHelp());
-        wxSize sz=m_tip_text->GetBestSize();
-        m_tip_text->SetSize(sz);
-        m_tip->SetClientSize(sz.x+8, sz.y+4);
         // just below the toolbar, starting at the pointer
         wxPoint pos(::wxGetMousePosition().x,
                     m_tbar1->ClientToScreen(wxPoint(0,m_tbar1->GetClientSize().y)).y+2);
-        m_tip->Move(pos);
-        m_tip->Show();
+        show_tip(this,tool->GetShortHelp(),pos);
     }
+}
+//-------------------------------------------------------------
+// VtxFrame::update_control_tip() tooltips for all other controls
+// - native tooltips don't appear for any control either, so the text set
+//   with SetToolTip() (e.g. the object dialog sliders) is shown in the same
+//   popup: after the pointer rests on a control (or a child of a window)
+//   with tooltip text for TIP_DELAY ms, for at most TIP_SHOW ms
+//-------------------------------------------------------------
+// deepest shown child of win at pt (screen) that has tooltip text
+// - not wxFindWindowAtPoint(): Windows returns the group box (wxStaticBox)
+//   drawn around a set of controls, and the controls are its siblings
+static wxWindow *tip_window_at(wxWindow *win, const wxPoint &pt)
+{
+    wxWindowList &l=win->GetChildren();
+    for(wxWindowList::compatibility_iterator n=l.GetFirst();n;n=n->GetNext()){
+        wxWindow *c=n->GetData();
+        if(!c->IsShown() || c->IsTopLevel() || !c->GetScreenRect().Contains(pt))
+            continue;
+        wxWindow *d=tip_window_at(c,pt);
+        if(d)
+            return d;
+        if(!c->GetToolTipText().IsEmpty())
+            return c;
+    }
+    return 0;
+}
+void VtxFrame::update_control_tip()
+{
+    wxWindow *w=0;
+    if(wxTheApp->IsActive()){
+        wxPoint pt=::wxGetMousePosition();
+        wxWindow *top=::wxFindWindowAtPoint(pt);
+        top=top?wxGetTopLevelParent(top):0;
+        if(top && top!=m_tip)
+            w=tip_window_at(top,pt);
+    }
+    if(w!=m_hover_win){
+        m_hover_win=w;
+        m_hover_start=::wxGetLocalTimeMillis();
+        hide_tooltip();
+    }
+    if(!w)
+        return;
+    wxLongLong t=::wxGetLocalTimeMillis()-m_hover_start;
+    if(t>=TIP_SHOW)
+        hide_tooltip();
+    else if(t>=TIP_DELAY && !(m_tip && m_tip->IsShown()))
+        show_tip(wxGetTopLevelParent(w),w->GetToolTipText(),
+                 ::wxGetMousePosition()+wxPoint(12,20)); // below the cursor
+}
+//-------------------------------------------------------------
+// VtxFrame::show_tip() show the tooltip popup at pos (screen)
+// - owned by the top level window it's shown over (a popup owned by the
+//   main frame could end up behind the object dialog)
+//-------------------------------------------------------------
+void VtxFrame::show_tip(wxWindow *owner, const wxString &text, wxPoint pos)
+{
+    if(!owner)
+        owner=this;
+    if(m_tip && m_tip->GetParent()!=owner){
+        m_tip->Destroy();
+        m_tip=0;
+    }
+    if(!m_tip){
+        m_tip=new wxPopupWindow(owner, wxBORDER_SIMPLE);
+        m_tip->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_INFOBK));
+        m_tip_text=new wxStaticText(m_tip, wxID_ANY, wxEmptyString, wxPoint(4,2));
+        m_tip_text->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_INFOTEXT));
+        m_tip_text->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_INFOBK));
+    }
+    m_tip_text->SetLabel(text);
+    wxSize sz=m_tip_text->GetBestSize();
+    m_tip_text->SetSize(sz);
+    m_tip->SetClientSize(sz.x+8, sz.y+4);
+    // keep it on the screen the pointer is on
+    wxRect scr=wxGetClientDisplayRect();
+    wxSize ts=m_tip->GetSize();
+    if(pos.x+ts.x>scr.GetRight())
+        pos.x=scr.GetRight()-ts.x;
+    if(pos.y+ts.y>scr.GetBottom())
+        pos.y=pos.y-ts.y-30;
+    m_tip->Move(pos);
+    m_tip->Show();
 }
 void VtxFrame::hide_tooltip()
 {

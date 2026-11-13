@@ -182,6 +182,7 @@ public:
 	virtual bool set_terrain(PlacementMgr &mgr);
 	virtual void dump();
 	virtual void reset();
+	void clear_pass();           // reset() + per pass accumulators (see PlacementMgr::reset_pass())
 	int get_id()				{ return type&PID;}
 	int get_class()				{ return type&PLACETYPE;}
 	void setActive(bool b)		{ flags.s.active=b;}
@@ -258,6 +259,7 @@ public:
 	static int  trys,visits,bad_visits,bad_valid,bad_active,bad_pts,new_placements;
 	static int hashsize;
 	static bool hash_dirty;  // table changed since the last reset() (see reset())
+	static long long entries; // placements in the table (see reset_pass())
 	static double collect_minpts,adapt_ptsize,render_ptsize;
 	static int min_hits;
 
@@ -289,6 +291,7 @@ public:
 	TNode   *dexpr;
 
 	static void free_htable();
+	static void reset_pass();
 	
 	static Placement *next();
 	static Placement *next(int type);

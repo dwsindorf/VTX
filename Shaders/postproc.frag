@@ -163,6 +163,11 @@ void main(void) {
 #ifdef HDR
 	// same exposure for every pixel (sky, terrain, stars) - see sceneLogAverage()
 	exposure = clamp(hdr_key/sceneLogAverage(), hdr_emin, hdr_emax);
+	// dim background (no surface: stars, milky way) isn't darkened when a
+	// bright object fills the view, like a photo of a lit foreground at
+	// night; bright backgrounds (day sky) adapt as before
+	if(surface==0.0 && z==0.0 && dot(color,vec3(0.3333))<0.3)
+		exposure=max(exposure,1.0);
 	float W = max(exposure, 1.0);   // white point: brightest input maps to 1
 	ave   = toneMap(ave*exposure, W);
 	color = toneMap(color*exposure, W);

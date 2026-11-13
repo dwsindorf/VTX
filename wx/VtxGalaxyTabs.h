@@ -20,6 +20,7 @@ protected:
 	void AddShapeTab(wxWindow *panel);
 	void AddDensityTab(wxWindow *panel);
 	void AddStarsTab(wxWindow *panel);
+	void AddSkyTab(wxWindow *panel);
 
 	// properties tab controls
 
@@ -88,8 +89,13 @@ protected:
 	SliderCtrl	*NovaDensitySlider;
 	SliderCtrl	*FarDensitySlider;
 	SliderCtrl	*FarRandomSlider;
+	SliderCtrl	*SkyExposureSlider;
+	SliderCtrl	*SkyStarsSlider;
+	SliderCtrl	*SkyBandSlider;
 
 	ExprTextCtrl *ColorExpr;
+	ExprTextCtrl *DustExpr;
+	ExprTextCtrl *MilkyWayExpr;
 
 	wxButton *colors[NUM_COLORS];
 
@@ -162,6 +168,9 @@ public:
 		delete NearRandomSlider;
 		delete NovaSizeSlider;
 		delete NovaDensitySlider;
+		delete SkyExposureSlider;
+		delete SkyStarsSlider;
+		delete SkyBandSlider;
 		delete ColorExpr;
 		delete CMixSlider;
 		delete CBiasSlider;
@@ -219,6 +228,9 @@ public:
 	DEFINE_SLIDER_RENDER_EVENTS(CBias)
 	DEFINE_SLIDER_RENDER_EVENTS(NovaSize)
 	DEFINE_SLIDER_RENDER_EVENTS(NovaDensity)
+	DEFINE_SLIDER_RENDER_EVENTS(SkyExposure)
+	DEFINE_SLIDER_RENDER_EVENTS(SkyStars)
+	DEFINE_SLIDER_RENDER_EVENTS(SkyBand)
 
 	void OnOverheadView(wxCommandEvent& event);
 	void OnObliqueView(wxCommandEvent& event);
@@ -238,6 +250,7 @@ public:
 
     void OnChangedDensityExpr(wxCommandEvent& event);
     void OnChangedColorExpr(wxCommandEvent& event);
+    void OnChangedSkyExpr(wxCommandEvent& event);
 
     void OnUpdateViewObj(wxUpdateUIEvent& event);
 

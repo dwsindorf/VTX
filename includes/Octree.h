@@ -8,6 +8,7 @@
 #include "ColorClass.h"
 #include "NoiseClass.h"
 #include "Util.h"
+#include <vector>
 
 class OctTree;
 class StarTree;
@@ -120,6 +121,7 @@ public:
 	int stars(Point &mpt);
 	int brightest(Point &mpt);
 	int bg_star(Point &v, Point &mpt, int nstars);
+	double bg_sprite(double dns, Point &mpt, double &delta, int &nstars, bool &nova);
 };
 
 //************************************************************
@@ -255,6 +257,8 @@ public:
 	virtual void render();
 	virtual double test_surface(Point &p);
 	virtual int inside();
+	double shape_noise(Point &p);
+	double point_density(Point p, double sm2, int &slevel);
 };
 
 //************************************************************
@@ -271,6 +275,61 @@ protected:
 public:
 	static double fgpt2;
 	static double bgpt2;
+	// night sky: views from inside the star disk (e.g. a system in an arm)
+	// are drawn from a star catalog and a milky way texture computed from
+	// the galaxy density around the eye (see update_sky()) instead of the
+	// octree cell sprites
+	double sky_exposure;  // magnitudes beyond the naked-eye limit (0=naked eye)
+	double sky_stars;     // visible star density
+	double sky_band;      // milky way brightness
+
+	struct SkyStar { Point p; float c[4]; float pts; float dm; int glow; }; // dm: magnitudes above the limit
+	SkyStar *sky_list;    // star catalog (tree-local positions)
+	int    sky_nstars;
+	float  *sky_samples;  // ray march samples (see march_sky())
+	short  *sky_nsteps;   // samples per ray
+	unsigned int sky_tex; // milky way texture (star clouds, debug dump, fallback)
+	unsigned int sky_vol; // march samples as 3D textures for the GPU ray march
+	unsigned int sky_dvol;
+	// GPU ray march parameters (galaxy.frag), set in march/compose
+	double sky_q;         // distance step ratio
+	double sky_d0;        // resolved star distance (ly)
+	double sky_gain;      // tone map gain
+	double sky_taus;      // dust optical depth scale (per ly)
+	// GPU dust: dust.expr evaluated per pixel in galaxy.frag (SKY_DUST)
+	// - sky_env: dust layer envelope per march sample (skydust green)
+	// - sky_dtab: expression range per level of detail w (log2 of the
+	//   highest noise frequency, dust units): lo, 1/(hi-lo), cloud scale,
+	//   flat value (>=0: no variation left, uniform mean extinction)
+	enum { SKY_NTAB=40 };
+	float  *sky_env;
+	float  sky_dtab[SKY_NTAB*4];
+	bool   sky_dtab_ok;
+	static double sky_dtab0;  // w of the first entry
+	static double sky_dtabd;  // w step
+	void set_sky_dust_vars(unsigned int program);
+	void make_dust_table(class Galaxy *g, std::vector<Point> &pts, double lo, double hi, double gfull);
+	void upload_sky_volume();
+	void set_sky_vars(class GLSLVarMgr &vars);
+	unsigned int sky_dlist; // star display list
+	Point  sky_eye;       // eye position of the last march
+	double eye_sdist;     // eye distance inside the (noisy) disk surface, set in scale()
+	enum { SKY_NPARAMS=12 };
+	double sky_params[SKY_NPARAMS]; // settings used in the last compose
+	bool   sky_dirty;     // galaxy changed: march again
+	bool   sky_active;    // sky mode used in the last render
+	bool   sky_list_dirty; // recompile the star display list
+	double sky_pick_min;  // faintest pickable star (dm)
+
+	void sky_invalidate()	{ sky_dirty=true;}
+	bool update_sky();
+	void march_sky();
+	void compose_sky();
+	void render_band();
+	void render_sky_stars();
+	void dump_sky(const char *path, double gain);
+	unsigned char *sky_pix; // milky way texture copy (debug dump)
+	Point point(OctNode *);
 	static double bgscale;
 	static double fgscale;
 
@@ -298,6 +357,7 @@ public:
 	void render();
 	void select();
 	double test_surface(Point &p);
+	int inside()				{ return vtype==INSIDE;} // set in scale()
 	void draw_selpt();
 	const char *typeName();
 };

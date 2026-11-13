@@ -139,7 +139,7 @@ showenv:;   @echo "CFLAGS = $(CFLAGS)"
 			@echo "LIBS = `wx-config --libs --gl_libs` $(LIBS)"
 			@echo "WXFLAGS = `wx-config --cxxflags`"
 			
-clean:;		rm -f *.class *.o $(NLIB) $(PROGRAM)  ../jni/*.o ../glut/*.o $(PARSER_TMPS) $(NHDRS)
+clean:;		rm -f *.class *.o *.d $(NLIB) $(PROGRAM)  ../jni/*.o ../glut/*.o $(PARSER_TMPS) $(NHDRS)
 
 tarfile:;   tar -cf ../vtx.tar.gz --exclude-vcs --xz  -C ../../ vtx/vtx vtx/Release/vtx.exe vtx/Resources vtx/Saves vtx/Textures vtx/Objects vtx/Shaders
 undebug:;   rm ../Shaders/*.debug

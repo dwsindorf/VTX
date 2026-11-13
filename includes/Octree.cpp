@@ -9,6 +9,9 @@
 #include "AdaptOptions.h"
 #include "Effects.h"
 #include "GLSLMgr.h"
+#include "GLSLVars.h"
+#include "TerrainClass.h"
+#include <algorithm>
 
 
 //**************** extern API area ************************
@@ -105,6 +108,16 @@ static Color star_colors[]={
 };
 
 static int ncolors=sizeof(star_colors)/sizeof(Color);
+
+// expression pass for set_surface(): 1=density (zpass), 2=color (cpass)
+static int sky_pass(Object3D *obj, int mode)
+{
+	ExprMgr &e=((Orbital*)obj)->exprs;
+	int m=e.passmode();
+	e.set_passmode(mode);
+	return m;
+}
+
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // node classes
@@ -871,56 +884,46 @@ void DensityTree::init_node(OctNode *octnode)
 
 	// calculate density
 
+	Point p=node->randomize()*nscale;
+	int slevel=0;
+	double dns=point_density(p,2*node->size(),slevel);
+	if(dns<0){
+		node->set_slevel(slevel);
+		return;
+	}
+	node->set_density(dns);
+	node->set_visible();
+}
+
+//-------------------------------------------------------------
+// DensityTree::point_density() star density at a point
+// - p is in fractional coords (global/size)
+// - sm2 is the minimum exterior margin (init_node(): 2*cell size)
+// - returns -1 (and sets slevel) for points well outside the shape
+// - leaves rnoise and pnoise set for the point (as init_node() did)
+//-------------------------------------------------------------
+double DensityTree::point_density(Point p, double sm2, int &slevel)
+{
+	slevel=0;
     double r,dns=1,R,rn=0,sm,ds;
 
-	Point p=node->randomize();
-	Point gp=p*gscale;
-	p=p*nscale;
+	Point gp=p*size;
 
 	rnoise=noise_amplitude;
 	pnoise=rnoise*noise_vertical;
     if(shape_exterior){
 		ds=-test_surface(gp);
 		double sm1=shape_exterior*size;
-		double sm2=2*node->size();
 		sm=sm1>sm2?sm1:sm2;
 		if(ds>sm){
-			int slevel=(int)(clamp(1,4,ds/sm));
-			node->set_slevel(slevel);
-			return;
+			slevel=(int)(clamp(1,4,ds/sm));
+			return -1;
 		}
     }
 
 	R=p.length();
-
 	r=sqrt(p.x*p.x+p.z*p.z);
-	if(twist_angle){
-		double mr=0.5*twist_radius;
-		double f=mr-r;
-		if(f<0)
-			f=0;
-		else
-			f=f*f*f;
-		f=(mr-f)/mr;
-		double a=TWOPI*twist_angle*f;
-		double c=COS(a);
-		double s=SIN(a);
-		double x=p.x*c-p.z*s;
-		double z=p.x*s+p.z*c;
-		p.x=x;
-		p.z=z;
-	}
-	Td.p=p;
-	Td.density=0;
-	object->set_surface(Td);
-	if(noise_amplitude){
-		rn=noise_amplitude*S0.density;
-	}
-	if(cf && r<1.5*cf){
-		rn*=smoothstep(0,1.5*cf,r,0.1,1.0); // reduce noise in center
-	}
-
-	rn*=rampstep(0,0.5,R,1,0.05); // tapper noise with distance from center
+	rn=shape_noise(p);
 
 	rnoise=rn;
 	pnoise=noise_vertical*rn;
@@ -977,8 +980,48 @@ void DensityTree::init_node(OctNode *octnode)
 	}
 	if(dns<0)
 	    dns=0;
-	node->set_density(dns);
-	node->set_visible();
+	return dns;
+}
+
+//-------------------------------------------------------------
+// DensityTree::shape_noise() shape noise amplitude at a point
+// - p is in fractional coords (global/size); it is returned twisted
+// - result is the rnoise value init_node() uses for a cell at p
+//   (pnoise = noise_vertical*result)
+//-------------------------------------------------------------
+double DensityTree::shape_noise(Point &p)
+{
+	double rn=0;
+	double R=p.length();
+	double r=sqrt(p.x*p.x+p.z*p.z);
+	if(twist_angle){
+		double mr=0.5*twist_radius;
+		double f=mr-r;
+		if(f<0)
+			f=0;
+		else
+			f=f*f*f;
+		f=(mr-f)/mr;
+		double a=TWOPI*twist_angle*f;
+		double c=COS(a);
+		double s=SIN(a);
+		double x=p.x*c-p.z*s;
+		double z=p.x*s+p.z*c;
+		p.x=x;
+		p.z=z;
+	}
+	Td.p=p;
+	Td.density=0;
+	object->set_surface(Td);
+	if(noise_amplitude){
+		rn=noise_amplitude*S0.density;
+	}
+	if(cf && r<1.5*cf){
+		rn*=smoothstep(0,1.5*cf,r,0.1,1.0); // reduce noise in center
+	}
+
+	rn*=rampstep(0,0.5,R,1,0.05); // tapper noise with distance from center
+	return rn;
 }
 
 //-------------------------------------------------------------
@@ -1161,7 +1204,30 @@ int StarNode::bg_star(Point &v, Point &mpt, int nstars)
 	double dns=density()*octree->density_scale;
 	if(dns<=0)
 		return 0;
+	double delta;
+	bool nova;
+	double indx=bg_sprite(dns,mpt,delta,nstars,nova);
+	if(indx>=4 || galaxy->bg_density*nstars<1)
+		return 0;
 
+	int j=2; // render()'s star loop starts at RAND(2)
+	v.x=mpt.x+delta*RAND(j++);
+	v.y=mpt.y+delta*RAND(j++);
+	v.z=mpt.z+delta*RAND(j++);
+	return 1;
+}
+
+//-------------------------------------------------------------
+// StarNode::bg_sprite() background sprite choice for a cell
+// - must be called right after randomize() (uses the same lastn)
+// - mirrors the sprite choice in StarNode::render(); keep them in sync
+// - returns the sprite index (galaxy.frag: <4 star, >=4 cloud/dust) and
+//   sets the star spread (delta), star count and whether the cell is a
+//   nova/dust/cluster cell (render() gives those alpha 1)
+//-------------------------------------------------------------
+double StarNode::bg_sprite(double dns, Point &mpt, double &delta, int &nstars, bool &nova)
+{
+	StarTree *galaxy=(StarTree*)octree;
 	double rvals[8];
 	for (int j=0;j<8;j++)
 		rvals[j]=0.5+RAND(j);
@@ -1171,11 +1237,12 @@ int StarNode::bg_star(Point &v, Point &mpt, int nstars)
 	Point np=(mpt/octree->gscale)*octree->nscale;
 	double rad=np.length();
 
-	double delta=octree->dispersion*size();
+	delta=octree->dispersion*size();
 	double indx;
 	double sf=rvals[0]-0.5;
 	double nd=0.5*galaxy->nova_density;
-	if(nd>0 && sf+nd>0.5){ // novas and dust
+	nova=nd>0 && sf+nd>0.5;
+	if(nova){ // novas and dust
 		sf*=pow(dns,2)*(0.5+sqrt(rad));
 		nstars=1+2*rvals[1];
 		if(sf>0.4){
@@ -1195,15 +1262,7 @@ int StarNode::bg_star(Point &v, Point &mpt, int nstars)
 	}
 	else // background sprites
 		indx=rvals[2]>0.5?4:3;
-
-	if(indx>=4 || galaxy->bg_density*nstars<1)
-		return 0;
-
-	int j=2; // render()'s star loop starts at RAND(2)
-	v.x=mpt.x+delta*RAND(j++);
-	v.y=mpt.y+delta*RAND(j++);
-	v.z=mpt.z+delta*RAND(j++);
-	return 1;
+	return indx;
 }
 
 //-------------------------------------------------------------
@@ -1320,7 +1379,7 @@ void StarNode::render()
 		double bg_delta=delta;
 		glBegin(GL_POINTS);
 		for(i=0;i<galaxy->bg_density*nstars;i++){
- 			v.x=mpt.x+bg_delta*RAND(j++);
+			v.x=mpt.x+bg_delta*RAND(j++);
 			v.y=mpt.y+bg_delta*RAND(j++);
 			v.z=mpt.z+bg_delta*RAND(j++);
 			glVertex3dv((double*)(&v));
@@ -1424,6 +1483,30 @@ StarTree::StarTree(double s) : DensityTree(s,LY)
 	set_render_fg(1);
 	set_render_bg(1);
 	ptscale=1;
+	sky_exposure=0;
+	sky_stars=4;  // more visible stars without a longer exposure (brighter band)
+	sky_band=1;
+	sky_list=0;
+	sky_nstars=0;
+	sky_samples=0;
+	sky_nsteps=0;
+	sky_env=0;
+	sky_dtab_ok=false;
+	sky_tex=0;
+	sky_dlist=0;
+	sky_pix=0;
+	sky_vol=sky_dvol=0;
+	sky_q=1;
+	sky_d0=5;
+	sky_gain=1;
+	sky_taus=0;
+	for(int i=0;i<SKY_NPARAMS;i++)
+		sky_params[i]=-1;
+	sky_dirty=true;
+	sky_active=false;
+	sky_list_dirty=true;
+	sky_pick_min=0;
+	eye_sdist=-1e30;
 }
 
 const char *StarTree::typeName()
@@ -1452,6 +1535,25 @@ int  StarTree::scale(double &zn, double &zf)
 void StarTree::scale()
 {
 	DensityTree::scale();
+
+	// DensityTree::scale() tests the eye against the noise-free shape, which
+	// outside the core is a disk only ~a2 (a few tens of ly) thick. The star
+	// cells are built with noise that thickens and warps the disk (see
+	// init_node()), so systems in the arms tested as OUTSIDE (no fg stars,
+	// outside-view point sizes). Test against the local noisy shape instead.
+	if(object){
+		Point p=TheScene->vpoint/size;
+		int pass=sky_pass(object,1); // shape noise is a density (zpass) value
+		double rn=shape_noise(p);
+		sky_pass(object,pass);
+		rnoise=rn;
+		pnoise=noise_vertical*rn;
+		Point tp=p*size;
+		sdist=test_surface(tp);
+		rnoise=pnoise=0;
+		vtype=sdist>=0?INSIDE:OUTSIDE;
+	}
+	eye_sdist=sdist;
 
    // adjust Point size to screen size
     GLfloat sizes[2];
@@ -1538,10 +1640,1204 @@ void StarTree::select()
 	glDisable(GL_POINT_SMOOTH);
   	//glPointSize(1.0f*fgscale);
 	eyept=TheScene->vpoint;
-	visit(&OctNode::select);
+	if(sky_active && sky_list){
+		// night sky: pick the visible catalog stars (see point())
+		for(int i=0;i<sky_nstars;i++){
+			if(sky_list[i].dm<sky_pick_min)
+				continue;
+			int id=Raster.set_id();
+			Raster.set_data((MapNode*)(sky_list+i));
+			glLoadName(id);
+			glBegin(GL_POINTS);
+			glVertex3dv((double*)(&sky_list[i].p));
+			glEnd();
+		}
+	}
+	else
+		visit(&OctNode::select);
     glEnable(GL_DEPTH_TEST);
 	glPointSize(1.0f);
 	glPopAttrib();
+}
+
+//************************************************************
+// StarTree night sky (views from inside the star disk)
+//************************************************************
+// The sky seen from inside the disk is built from the galaxy density
+// around the eye rather than from the octree cells (which are adapted
+// to the view direction, so stars would change as the camera turns):
+// - march_sky() samples density, color and dust along rays from the eye
+//   (SKY_W x SKY_H directions, SKY_NS log spaced distances). It calls the
+//   noise functions so it is only redone when the eye moves or the
+//   galaxy changes
+// - compose_sky() turns the samples into
+//   - a milky way texture: unresolved starlight with dust extinction,
+//     tone mapped like a photo (1-exp(-exposure*light))
+//   - a star catalog: stars per sample volume from the density, with
+//     apparent magnitudes drawn from a power law (N(<m) ~ 10^(0.5m))
+//     so a few stars are very bright and most are near the limit.
+//     Raising the exposure adds fainter (mostly more distant) stars
+//     and keeps the existing ones (same random sequence)
+//   it's cheap and is redone when the sky settings change
+// Directions are in tree-local coords (y = disk normal). Texture rows
+// map v (-1..1) to latitude 90deg*sinh(SKY_LA*v)/sinh(SKY_LA): ~10x more
+// rows near the disk plane than near the poles (milkyway.frag inverts it)
+#define SKY_W   512
+#define SKY_H   160
+#define SKY_NS  48
+#define SKY_NV  3          // floats per sample: density, packed r,g,b,dust, milky way light
+#define SKY_LA  3.0
+#define SKY_MAXSTARS 300000
+#define SKY_MAXPICK  20000
+#define SKY_K0  0.3        // visible star density at density 1 (5 ly reference)
+#define SKY_DUST_LAYER 0.02  // dust layer half thickness (fraction of size)
+#define SKY_DUST_SCALE 1000.0 // ly: dust.expr coordinate unit
+#define SKY_TAU 0.006      // dust optical depth per ly at density 1 (Render "Dust" 1)
+#define SKY_DMIN (0.25*LY) // first sample distance
+#define SKY_D5  5.0        // ly: reference distance for SKY_K0
+#define SKY_TEXUNIT 13     // texture units 13-15 (galaxy.frag skytex, skyvol, skydust)
+#define SKY_LIGHT_BLUR 3    // min milky way light smoothing (texels)
+#define SKY_DETAIL 0.3      // GPU: density detail below the ray spacing
+#define SKY_DUST_DETAIL 0.1 // GPU: dust filament detail
+#define SKY_GAMMA 0.5       // milky way stretch
+#define SKY_FOOT 1.5        // noise footprint (ray spacings) for anti-aliasing
+#define SKY_MAXLIST 500000 // catalog + star clouds
+#define SKY_CLOUDS 25000   // star cloud stars along the band (Render "Far" density 1)
+#define SKY_MARGIN 0.05    // night sky up to this far (fraction of size) outside the disk
+static const double sky_alpha=0.5; // N(brighter than m) ~ 10^(sky_alpha*m)
+
+// dust lanes: ridged (filament) noise, octaves limited to the sample
+// footprint (lod: highest order). Returns 0..~2
+static double sky_dust_noise(Point &pf, double lod)
+{
+	double sum=0, wsum=0, a=1;
+	for(int o=4;o<12;o++,a*=0.6){
+		double w=a*clamp(lod-o+1,0,1); // fade the last order in
+		if(w<=0)
+			break;
+		double f=pow(2.0,o);
+		double nv[4]={pf.x*f+11.3,pf.y*f+7.1,pf.z*f+3.7,0};
+		double r=1-fabs(Noise::Noise3D(nv)*2);
+		r=r<0?0:r;
+		sum+=w*r*r*r*r;
+		wsum+=a;
+	}
+	if(wsum<=0)
+		return 0;
+	sum/=wsum;
+	return clamp((sum-0.3)*5,0,2); // sparse filaments
+}
+static double sky_lat(double v) { return 0.5*PI*sinh(SKY_LA*v)/sinh(SKY_LA);}
+static double sky_v(double lat) { return asinh(lat/(0.5*PI)*sinh(SKY_LA))/SKY_LA;}
+// sample storage: density + color and dust packed in 4 bytes
+// v: density, r, g, b, dust, milky way light
+static inline void sky_unpack(const float *s, float v[6])
+{
+	const unsigned char *b=(const unsigned char*)(s+1);
+	v[0]=s[0];
+	v[5]=s[2];
+	v[1]=b[0]/255.0f; v[2]=b[1]/255.0f; v[3]=b[2]/255.0f; v[4]=b[3]/64.0f;
+}
+static inline void sky_pack(float *s, const float v[6])
+{
+	unsigned char *b=(unsigned char*)(s+1);
+	s[0]=v[0];
+	s[2]=v[5];
+	for(int i=0;i<3;i++)
+		b[i]=(unsigned char)clamp(v[i+1]*255+0.5,0,255);
+	b[3]=(unsigned char)clamp(v[4]*64+0.5,0,255);
+}
+static inline unsigned int sky_hash(unsigned int a, unsigned int b)
+{
+	unsigned int h=a*0x9E3779B1u^(b+0x7F4A7C15u+(a<<6)+(a>>2));
+	h^=h>>16; h*=0x85EBCA6Bu; h^=h>>13; h*=0xC2B2AE35u; h^=h>>16;
+	return h?h:1;
+}
+static inline double sky_rand(unsigned int &h)
+{
+	h^=h<<13; h^=h>>17; h^=h<<5;
+	return ((h&0xffffff)+0.5)/16777216.0; // 0..1 exclusive
+}
+//-------------------------------------------------------------
+// StarTree::update_sky() update the night sky (inside view)
+// - returns false if the eye isn't inside the star disk
+//-------------------------------------------------------------
+bool StarTree::update_sky()
+{
+	// night sky from inside the disk or close above/below it (a system
+	// picked in an arm can be just outside the noisy disk surface)
+	// - decided once per location (with hysteresis): the surface distance
+	//   varies a little from frame to frame, and near the margin the sky
+	//   flickered between the night sky and the cell sprites
+	bool was=sky_active;
+	sky_active=false;
+	if(!object)
+		return false;
+	double moved=TheScene->vpoint.distance(sky_eye);
+	bool keep=was && sky_samples && moved<=2*LY;
+	if(!keep && eye_sdist<-SKY_MARGIN*size*(was?1.5:1.0))
+		return false;
+	bool changed=false;
+	if(sky_dirty || !sky_samples || moved>2*LY){
+		march_sky();
+		changed=true;
+	}
+	// sky tab and the render tab controls used by the night sky
+	double p[SKY_NPARAMS]={sky_exposure,sky_stars,sky_band,fgpt1,bgpt1,fgfar,
+		bg_density,bg_random,nova_density,nova_size,color_mix,fg_random};
+	for(int i=0;i<SKY_NPARAMS;i++){
+		if(p[i]!=sky_params[i])
+			changed=true;
+		sky_params[i]=p[i];
+	}
+	if(changed)
+		compose_sky();
+	sky_active=true;
+	return true;
+}
+
+//-------------------------------------------------------------
+// StarTree::march_sky() sample the galaxy along rays from the eye
+//-------------------------------------------------------------
+void StarTree::march_sky()
+{
+	double t0=clock();
+	make_current();
+	sky_eye=TheScene->vpoint;
+	if(!sky_samples){
+		sky_samples=new float[SKY_W*SKY_H*SKY_NS*SKY_NV];
+		sky_nsteps=new short[SKY_W*SKY_H];
+		sky_env=new float[SKY_W*SKY_H*SKY_NS];
+	}
+	double q=pow(1.2*size/SKY_DMIN,1.0/SKY_NS);
+	double rsave=rnoise, psave=pnoise;
+	int psave2=sky_pass(object,1);
+	double dsave=Density, Rsave=Radius;
+	double tsave=Theta, psave3=Phi;
+	int evals=0;
+	double dust_sum=0, dust_n=0, dust_pos=0;
+	cout<<"night sky: sampling galaxy around the eye ..."<<endl;
+	int nray=SKY_W*SKY_H;
+	Point *dirs=new Point[nray];
+	float *draw=new float[nray*SKY_NS]; // raw dust expression values
+	for(int i=0;i<nray*SKY_NS;i++)
+		draw[i]=0;
+	for(int j=0;j<SKY_H;j++){
+		double lat=sky_lat(-1+(j+0.5)*2.0/SKY_H);
+		for(int i=0;i<SKY_W;i++){
+			double lon=-PI+(i+0.5)*2*PI/SKY_W;
+			int ray=j*SKY_W+i;
+			dirs[ray]=Point(cos(lat)*cos(lon),sin(lat),cos(lat)*sin(lon));
+			// samples until the ray leaves the galaxy bounds
+			double d=SKY_DMIN;
+			int k;
+			for(k=0;k<SKY_NS;k++,d*=q)
+				if(((sky_eye+dirs[ray]*(d*sqrt(q)))/size).length()>0.6)
+					break;
+			sky_nsteps[ray]=k;
+		}
+	}
+	// near samples don't need the full angular resolution (the galaxy
+	// structure there spans many degrees): they are evaluated on a grid
+	// that is 8,4 or 2 times coarser for distances below 0.5,1.5 or 5% of
+	// the size and interpolated for the other rays
+	double dc[3]={0.005*size,0.015*size,0.05*size};
+	double d=SKY_DMIN;
+	double dlod[SKY_NS]; // dust expression LOD per distance step
+	for(int k=0;k<SKY_NS;k++,d*=q){
+		int f=d<dc[0]?8:(d<dc[1]?4:(d<dc[2]?2:1));
+		double dm=d*sqrt(q);
+		// anti-aliasing for the color and dust noise: drop orders finer
+		// than the sample footprint (~ the ray spacing at this distance).
+		// Not used for the density: dropping orders shifts the noise mean
+		// and changes the disk shape (the band became a blob)
+		double foot=dm*SKY_FOOT*f*2*PI/SKY_W/size; // fraction of size
+		double lod=log(0.5/foot)/log(2.0);
+		dlod[k]=lod-log(size/(SKY_DUST_SCALE*LY))/log(2.0);
+		TNnoise::lod_order=lod;
+		for(int j=0;j<SKY_H;j+=f){
+			for(int i=0;i<SKY_W;i+=f){
+				int ray=j*SKY_W+i;
+				float *sp=sky_samples+(ray*SKY_NS+k)*SKY_NV;
+				float v[6]={0,0,0,0,0,0};
+				sky_pack(sp,v);
+				if(k>=sky_nsteps[ray])
+					continue;
+				Point p=sky_eye+dirs[ray]*dm;
+				Point pf=p/size;
+				int sl;
+				sky_pass(object,1);
+				double dns=point_density(pf,0,sl);
+				evals++;
+				// dust layer: around the noise-free disk mid plane (smooth,
+				// thinner than the stars); the expression gives its shape.
+				// Not tied to the (patchy, on/off) star density, so dark
+				// clouds don't just copy the star pattern
+				Galaxy *g=(Galaxy*)object;
+				{
+					double rs=rnoise, ps=pnoise;
+					rnoise=pnoise=0;
+					Point gp=pf*size;
+					double ds=test_surface(gp);
+					rnoise=rs; pnoise=ps;
+					double env=clamp(0.5+ds/(SKY_DUST_LAYER*size),0,1);
+					if(env>0){
+						// evaluated like the other sky expressions (color pass:
+						// in the density pass noise didn't vary)
+						// dust coordinates: units of SKY_DUST_SCALE ly (order 0
+						// gives clouds of about that size)
+						int pm=sky_pass(object,2);
+						double ds2=size/(SKY_DUST_SCALE*LY);
+						Point pd=pf*ds2;
+						TNnoise::lod_set=true;
+						TNnoise::lod_order=lod-log(ds2)/log(2.0);
+						draw[ray*SKY_NS+k]=(float)(g->dust_expr?g->skyNoise(g->dust_expr,pd)
+						                                       :sky_dust_noise(pd,TNnoise::lod_order));
+						TNnoise::lod_order=lod;
+						TNnoise::lod_set=false;
+						sky_pass(object,pm);
+						v[4]=(float)env; // envelope (shape applied after the march)
+						sky_pack(sp,v);
+					}
+				}
+				if(dns<=0)
+					continue;
+				dns*=density_scale;
+				v[0]=(float)dns;
+				// color as StarNode::render() gets it (packed at the end)
+				sky_pass(object,2);
+				TNnoise::lod_set=true;
+				Density=Td.density=dns;
+				Td.p=pf;
+				Td.c=WHITE;
+				Radius=p.distance(origin)/size;
+				object->set_surface(Td);
+				v[1]=(float)Td.c.red();
+				v[2]=(float)Td.c.green();
+				v[3]=(float)Td.c.blue();
+				TNnoise::lod_set=false;
+				// milky way expression, anti-aliased like the color
+				TNnoise::lod_set=true;
+				// milky way light (stars use the density)
+				v[5]=g->milkyway_expr?(float)clamp(g->skyNoise(g->milkyway_expr,pf),0,1e3):v[0];
+				TNnoise::lod_set=false;
+				sky_pack(sp,v);
+			}
+		}
+		if(f==1)
+			continue;
+		// bilinear interpolation between grid rays (wraps in longitude)
+		int jlast=((SKY_H-1)/f)*f;
+		for(int j=0;j<SKY_H;j++){
+			int j0=j-j%f, j1=j0+f>jlast?j0:j0+f;
+			double fy=j1==j0?0:(double)(j-j0)/f;
+			for(int i=0;i<SKY_W;i++){
+				if(i%f==0 && j%f==0)
+					continue;
+				int ray=j*SKY_W+i;
+				float *sp=sky_samples+(ray*SKY_NS+k)*SKY_NV;
+				float v[6]={0,0,0,0,0,0};
+				if(k>=sky_nsteps[ray]){
+					sky_pack(sp,v);
+					continue;
+				}
+				int i0=i-i%f, i1=(i0+f)%SKY_W;
+				double fx=(double)(i-i0)/f;
+				float a[6],b[6],c[6],e[6];
+				sky_unpack(sky_samples+((j0*SKY_W+i0)*SKY_NS+k)*SKY_NV,a);
+				sky_unpack(sky_samples+((j0*SKY_W+i1)*SKY_NS+k)*SKY_NV,b);
+				sky_unpack(sky_samples+((j1*SKY_W+i0)*SKY_NS+k)*SKY_NV,c);
+				sky_unpack(sky_samples+((j1*SKY_W+i1)*SKY_NS+k)*SKY_NV,e);
+				for(int n=0;n<6;n++)
+					v[n]=(float)((1-fy)*((1-fx)*a[n]+fx*b[n])+fy*((1-fx)*c[n]+fx*e[n]));
+				draw[ray*SKY_NS+k]=(float)(
+					(1-fy)*((1-fx)*draw[(j0*SKY_W+i0)*SKY_NS+k]+fx*draw[(j0*SKY_W+i1)*SKY_NS+k])
+					+fy*((1-fx)*draw[(j1*SKY_W+i0)*SKY_NS+k]+fx*draw[(j1*SKY_W+i1)*SKY_NS+k]));
+				// colors were weighted by density: keep them unweighted
+				if(v[0]>0){
+					double w=(1-fy)*((1-fx)*a[0]+fx*b[0])+fy*((1-fx)*c[0]+fx*e[0]);
+					double cr=(1-fy)*((1-fx)*a[0]*a[1]+fx*b[0]*b[1])+fy*((1-fx)*c[0]*c[1]+fx*e[0]*e[1]);
+					double cg=(1-fy)*((1-fx)*a[0]*a[2]+fx*b[0]*b[2])+fy*((1-fx)*c[0]*c[2]+fx*e[0]*e[2]);
+					double cb=(1-fy)*((1-fx)*a[0]*a[3]+fx*b[0]*b[3])+fy*((1-fx)*c[0]*c[3]+fx*e[0]*e[3]);
+					v[1]=(float)(cr/w); v[2]=(float)(cg/w); v[3]=(float)(cb/w);
+				}
+				sky_pack(sp,v);
+			}
+		}
+	}
+	delete [] dirs;
+	TNnoise::lod_set=false;
+	// dust shape: map the expression's 5..95% range (over the galaxy's
+	// dust layer) to 0..1; the upper half becomes clouds (0..2)
+	// - statistics over the whole galaxy's dust layer (fixed random
+	//   points), not the samples: most of those are near the eye, so the
+	//   range was the local one and everything farther saturated
+	// - the range is found per distance step, with the same LOD as the
+	//   samples there: dropping fine orders shifts the noise mean (every
+	//   order adds a positive mean), so a range from all orders put most
+	//   samples below the cloud threshold and adding orders removed the
+	//   dust. The cloud amount is scaled to the full-order mean, so
+	//   unresolved distant dust averages out instead of vanishing
+	// - amplitude, offset, UNS and NORM don't change the result (an affine
+	//   change of the expression is normalized away); only its shape does
+	{
+		const int NSTAT=3000;   // full-order statistics points
+		const int NSTEP=600;    // points per distance step
+		Galaxy *g=(Galaxy*)object;
+		std::vector<Point> pts;
+		{
+			unsigned int h=sky_hash(12345,678);
+			double rmx=0.5*outer_radius;
+			double rs=rnoise, ps=pnoise;
+			rnoise=pnoise=0;
+			for(int n=0;n<20000 && (int)pts.size()<NSTAT;n++){
+				Point pf((2*sky_rand(h)-1)*rmx,(2*sky_rand(h)-1)*SKY_DUST_LAYER,
+				         (2*sky_rand(h)-1)*rmx);
+				Point gp=pf*size;
+				double ds=test_surface(gp);
+				if(0.5+ds/(SKY_DUST_LAYER*size)<=0)
+					continue;
+				pts.push_back(pf*(size/(SKY_DUST_SCALE*LY)));
+			}
+			rnoise=rs; pnoise=ps;
+		}
+		int pm=sky_pass(object,2);
+		// dust values at the points (full: all orders)
+		auto dust_vals=[&](bool full, double lod, int np, std::vector<float> &vals){
+			vals.clear();
+			TNnoise::lod_set=!full;
+			TNnoise::lod_order=lod;
+			for(int n=0;n<np && n<(int)pts.size();n++)
+				vals.push_back((float)(g->dust_expr?g->skyNoise(g->dust_expr,pts[n])
+				                                   :sky_dust_noise(pts[n],full?20:lod)));
+			TNnoise::lod_set=false;
+		};
+		auto range=[](std::vector<float> &vals, double &lo, double &hi){
+			lo=0;hi=1;
+			if(vals.size()>10){
+				std::vector<float> s=vals;
+				size_t n5=s.size()/20, n95=s.size()-1-s.size()/20;
+				std::nth_element(s.begin(),s.begin()+n5,s.end());
+				lo=s[n5];
+				std::nth_element(s.begin(),s.begin()+n95,s.end());
+				hi=s[n95];
+			}
+		};
+		auto cloud=[](double v, double lo, double hi){
+			// clouds: none below the middle of the range, up to 2 at the top
+			double d=hi>lo?clamp((v-lo)/(hi-lo),0,1):0;
+			d=d>0.5?d-0.5:0;
+			return 8*d*d;
+		};
+		auto mean_cloud=[&](std::vector<float> &vals, double lo, double hi){
+			double s=0;
+			for(size_t n=0;n<vals.size();n++)
+				s+=cloud(vals[n],lo,hi);
+			return vals.size()?s/vals.size():0.0;
+		};
+		std::vector<float> vals;
+		double lo,hi;
+		dust_vals(true,0,NSTAT,vals);
+		range(vals,lo,hi);
+		double gfull=mean_cloud(vals,lo,hi);
+		double klo[SKY_NS],khi[SKY_NS],kscale[SKY_NS];
+		bool kflat[SKY_NS];
+		for(int k=0;k<SKY_NS;k++){
+			dust_vals(false,dlod[k],NSTEP,vals);
+			range(vals,klo[k],khi[k]);
+			// no variation left at this LOD: uniform mean extinction
+			kflat[k]=khi[k]-klo[k]<=1e-3*(hi-lo);
+			double gk=kflat[k]?0:mean_cloud(vals,klo[k],khi[k]);
+			kscale[k]=gk>0?clamp(gfull/gk,0,4):1;
+		}
+		sky_pass(object,pm);
+		make_dust_table(g,pts,lo,hi,gfull);
+		for(int i=0;i<nray*SKY_NS;i++){
+			float v[6];
+			sky_unpack(sky_samples+i*SKY_NV,v);
+			sky_env[i]=v[4];
+			int k=i%SKY_NS;
+			double c=kflat[k]?gfull:kscale[k]*cloud(draw[i],klo[k],khi[k]);
+			v[4]=(float)(v[4]*c); // envelope * shape
+			sky_pack(sky_samples+i*SKY_NV,v);
+			if(v[4]>0){
+				dust_sum+=v[4];
+				dust_n++;
+				if(v[4]>0.02) dust_pos++;
+			}
+		}
+		cout<<"night sky: dust expression range "<<lo<<" .. "<<hi<<" from "<<vals.size()<<" samples"<<endl;
+	}
+	delete [] draw;
+	sky_pass(object,psave2);
+	rnoise=rsave; pnoise=psave;
+	Density=dsave; Radius=Rsave;
+	Theta=tsave; Phi=psave3;
+	sky_dirty=false;
+	if(dust_n>0)
+		cout<<"night sky: dust mean "<<dust_sum/dust_n<<" nonzero "<<100*dust_pos/dust_n<<"%"<<endl;
+	upload_sky_volume();
+	cout<<"night sky: "<<evals<<" samples "<<(clock()-t0)/CLOCKS_PER_SEC<<" s"<<endl;
+}
+
+//-------------------------------------------------------------
+// StarTree::make_dust_table() dust.expr range per level of detail
+// - for the GPU dust (galaxy.frag SKY_DUST): the shader evaluates the
+//   expression with orders limited by the pixel footprint, which shifts
+//   its mean (as in march_sky()), so the 0..1 mapping is looked up by w
+// - pts: dust layer points (dust units), lo,hi,gfull: all-order range and
+//   mean cloud amount
+//-------------------------------------------------------------
+double StarTree::sky_dtab0=-4.0;
+double StarTree::sky_dtabd=0.5;
+void StarTree::make_dust_table(Galaxy *g, std::vector<Point> &pts, double lo, double hi, double gfull)
+{
+	const int NP=500;
+	sky_dtab_ok=false;
+	if(!g->dust_expr || pts.size()<20)
+		return;
+	int pm=sky_pass(object,2);
+	std::vector<float> vals;
+	for(int t=0;t<SKY_NTAB;t++){
+		double w=sky_dtab0+t*sky_dtabd;
+		vals.clear();
+		TNnoise::lod_set=true;
+		TNnoise::lod_gpu=true;
+		TNnoise::lod_order=w;
+		for(int n=0;n<NP && n<(int)pts.size();n++)
+			vals.push_back((float)g->skyNoise(g->dust_expr,pts[n]));
+		TNnoise::lod_set=false;
+		TNnoise::lod_gpu=false;
+		std::vector<float> s=vals;
+		size_t n5=s.size()/20, n95=s.size()-1-s.size()/20;
+		std::nth_element(s.begin(),s.begin()+n5,s.end());
+		double tlo=s[n5];
+		std::nth_element(s.begin(),s.begin()+n95,s.end());
+		double thi=s[n95];
+		float *e=sky_dtab+4*t;
+		if(thi-tlo<=1e-3*(hi-lo)){ // no variation left
+			e[0]=(float)tlo; e[1]=0; e[2]=0; e[3]=(float)gfull;
+			continue;
+		}
+		double gk=0;
+		for(size_t n=0;n<vals.size();n++){
+			double d=clamp((vals[n]-tlo)/(thi-tlo),0,1);
+			d=d>0.5?d-0.5:0;
+			gk+=8*d*d;
+		}
+		gk/=vals.size();
+		e[0]=(float)tlo;
+		e[1]=(float)(1.0/(thi-tlo));
+		e[2]=(float)(gk>0?clamp(gfull/gk,0,4):1);
+		e[3]=-1;
+	}
+	sky_pass(object,pm);
+	sky_dtab_ok=true;
+}
+
+//-------------------------------------------------------------
+// StarTree::upload_sky_volume() march samples -> 3D textures
+// - skyvol (RGBA16F): color*light, light+density; skydust (RG16F): dust,
+//   dust layer envelope (GPU dust: galaxy.frag evaluates dust.expr)
+// - s: longitude, t: latitude row (sky_lat()), r: distance step
+//   galaxy.frag ray marches them per pixel (smooth interpolation between
+//   rays) and adds procedural detail below the ray spacing
+//-------------------------------------------------------------
+void StarTree::upload_sky_volume()
+{
+	int n=SKY_W*SKY_H*SKY_NS;
+	float *vol=new float[n*4];
+	float *dvol=new float[n*2];
+	for(int k=0;k<SKY_NS;k++)
+		for(int j=0;j<SKY_H;j++)
+			for(int i=0;i<SKY_W;i++){
+				int ray=j*SKY_W+i;
+				int t=(k*SKY_H+j)*SKY_W+i;
+				float v[6];
+				sky_unpack(sky_samples+(ray*SKY_NS+k)*SKY_NV,v);
+				// premultiplied by density: interpolating toward empty
+				// cells must not darken the color (dark rims)
+				vol[t*4]=v[1]*v[5]; vol[t*4+1]=v[2]*v[5]; vol[t*4+2]=v[3]*v[5];
+				float env=sky_env?sky_env[ray*SKY_NS+k]:0;
+				vol[t*4+3]=v[5]+v[0]+v[4]+env; // >0: something to march
+				dvol[t*2]=v[4];
+				dvol[t*2+1]=env;
+			}
+	// smooth each distance slice over about twice its sampling grid
+	// spacing (near distances are sampled on 2-8x coarser grids and the
+	// galaxy density is nearly on/off: interpolation showed square blocks)
+	// - 3 box passes per direction (~gaussian), running sums
+	{
+		double q=pow(1.2*size/SKY_DMIN,1.0/SKY_NS);
+		double dc[3]={0.005*size,0.015*size,0.05*size};
+		int nmax=SKY_W>SKY_H?SKY_W:SKY_H;
+		const int NC=6; // light rgba, dust, envelope
+		double *line=new double[(3*nmax+1)*NC];
+		double *sum=new double[(3*nmax+1)*NC];
+		double d=SKY_DMIN;
+		for(int k=0;k<SKY_NS;k++,d*=q){
+			int f=d<dc[0]?8:(d<dc[1]?4:(d<dc[2]?2:1));
+			int r=f>1?f:1;
+			// light (rgb, a) gets at least SKY_LIGHT_BLUR texels: the galaxy
+			// density is often on/off, which made the white areas patchy
+			int rl=r>SKY_LIGHT_BLUR?r:SKY_LIGHT_BLUR;
+			for(int pass=0;pass<6;pass++){
+				bool horz=pass<3;
+				int nl=horz?SKY_H:SKY_W, len=horz?SKY_W:SKY_H;
+				int rd=r; // dust (the coarse grids are coarse in rows too)
+				int rr=rd>rl?rd:rl; // line extension: the wider window
+				for(int l=0;l<nl;l++){
+					// line with wrap (longitude) or clamped ends (latitude)
+					int ext=len+2*rr;
+					for(int e=0;e<ext;e++){
+						int i=e-rr;
+						if(horz)
+							i=(i+len)%len;
+						else
+							i=i<0?0:(i>=len?len-1:i);
+						int t=horz?(k*SKY_H+l)*SKY_W+i:(k*SKY_H+i)*SKY_W+l;
+						for(int c=0;c<4;c++)
+							line[e*NC+c]=vol[t*4+c];
+						line[e*NC+4]=dvol[t*2];
+						line[e*NC+5]=dvol[t*2+1];
+					}
+					for(int c=0;c<NC;c++)
+						sum[c]=0;
+					for(int e=0;e<ext;e++)
+						for(int c=0;c<NC;c++)
+							sum[(e+1)*NC+c]=sum[e*NC+c]+line[e*NC+c];
+					double w=1.0/(2*rd+1);
+					// light uses the wider window (centered in the line)
+					int rw=rl<=rr?rl:rr;
+					double wl=1.0/(2*rw+1);
+					for(int i=0;i<len;i++){
+						int t=horz?(k*SKY_H+l)*SKY_W+i:(k*SKY_H+i)*SKY_W+l;
+						int a=i+rr-rd, b=i+rr+rd+1; // dust window [i-rd,i+rd]
+						int al=i+rr-rw, bl=i+rr+rw+1;
+						for(int c=0;c<4;c++)
+							vol[t*4+c]=(float)((sum[bl*NC+c]-sum[al*NC+c])*wl);
+						dvol[t*2]=(float)((sum[b*NC+4]-sum[a*NC+4])*w);
+						dvol[t*2+1]=(float)((sum[b*NC+5]-sum[a*NC+5])*w);
+					}
+				}
+			}
+		}
+		delete [] line;
+		delete [] sum;
+		// light: 1-2-1 between neighboring distance steps
+		int ns=SKY_W*SKY_H;
+		float *prev=new float[ns*4], *cur=new float[ns*4];
+		memcpy(prev,vol,ns*4*sizeof(float));
+		for(int k=0;k<SKY_NS;k++){
+			memcpy(cur,vol+k*ns*4,ns*4*sizeof(float));
+			float *next=vol+(k+1<SKY_NS?k+1:k)*ns*4;
+			for(int i=0;i<ns*4;i++)
+				vol[k*ns*4+i]=0.25f*prev[i]+0.5f*cur[i]+0.25f*next[i];
+			float *t=prev; prev=cur; cur=t;
+		}
+		delete [] prev;
+		delete [] cur;
+	}
+	if(!sky_vol)
+		glGenTextures(1,&sky_vol);
+	if(!sky_dvol)
+		glGenTextures(1,&sky_dvol);
+	unsigned int ids[2]={sky_vol,sky_dvol};
+	glActiveTextureARB(GL_TEXTURE0+SKY_TEXUNIT+1);
+	for(int i=0;i<2;i++){
+		glBindTexture(GL_TEXTURE_3D,ids[i]);
+		glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+		glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_WRAP_R,GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+	}
+	glBindTexture(GL_TEXTURE_3D,sky_vol);
+	glTexImage3D(GL_TEXTURE_3D,0,GL_RGBA16F,SKY_W,SKY_H,SKY_NS,0,GL_RGBA,GL_FLOAT,vol);
+	glBindTexture(GL_TEXTURE_3D,sky_dvol);
+	glTexImage3D(GL_TEXTURE_3D,0,GL_RG16F,SKY_W,SKY_H,SKY_NS,0,GL_RG,GL_FLOAT,dvol);
+	glBindTexture(GL_TEXTURE_3D,0);
+	glActiveTextureARB(GL_TEXTURE0);
+	delete [] vol;
+	delete [] dvol;
+}
+
+//-------------------------------------------------------------
+// StarTree::set_sky_vars() galaxy.frag milky way ray march uniforms
+//-------------------------------------------------------------
+void StarTree::set_sky_vars(GLSLVarMgr &vars)
+{
+	vars.newIntVar("skytex",SKY_TEXUNIT);
+	vars.newIntVar("skyvol",SKY_TEXUNIT+1);
+	vars.newIntVar("skydust",SKY_TEXUNIT+2);
+	double h=TheScene->window_height>0?TheScene->window_height:500;
+	double pix=RPD*TheScene->fov/h; // pixel angle
+	vars.newFloatVec("sky_p1",(float)(SKY_DMIN/LY),(float)sky_q,(float)sky_d0,(float)sky_gain);
+	vars.newFloatVec("sky_p2",(float)sky_taus,(float)SKY_GAMMA,(float)SKY_DETAIL,(float)SKY_DUST_DETAIL);
+	vars.newFloatVec("sky_p3",(float)pix,(float)(2*PI/SKY_W),(float)(sky_vol?1:0),0.0f);
+	Point e=TheScene->vpoint/LY;
+	vars.newFloatVec("sky_eye",(float)e.x,(float)e.y,(float)e.z);
+}
+
+//-------------------------------------------------------------
+// StarTree::set_sky_dust_vars() galaxy.frag GPU dust uniforms (SKY_DUST)
+// - sky_deye: eye in dust units (+0.5, as Galaxy::skyNoise()), split in
+//   high and low parts for the double precision noise point
+//-------------------------------------------------------------
+void StarTree::set_sky_dust_vars(unsigned int program)
+{
+	if(!program)
+		return;
+	Point e=TheScene->vpoint/(SKY_DUST_SCALE*LY)+0.5;
+	float hx=(float)e.x, hy=(float)e.y, hz=(float)e.z;
+	glUniform3fARB(glGetUniformLocationARB(program,"sky_deye"),hx,hy,hz);
+	glUniform3fARB(glGetUniformLocationARB(program,"sky_deye2"),
+		(float)(e.x-hx),(float)(e.y-hy),(float)(e.z-hz));
+	glUniform4fvARB(glGetUniformLocationARB(program,"sky_dtab"),SKY_NTAB,sky_dtab);
+	glUniform4fARB(glGetUniformLocationARB(program,"sky_dp"),(float)sky_dtab0,
+		(float)(1.0/sky_dtabd),(float)SKY_DUST_SCALE,0.0f);
+	GLint lf=glGetUniformLocationARB(program,"freqmip");
+	if(lf>=0)
+		glUniform1fARB(lf,0.0f);
+}
+
+//-------------------------------------------------------------
+// StarTree::compose_sky() milky way texture and star catalog
+//-------------------------------------------------------------
+void StarTree::compose_sky()
+{
+	if(!sky_samples)
+		return;
+	double x=sky_exposure;
+	double q=pow(1.2*size/SKY_DMIN,1.0/SKY_NS);
+	double sq=sqrt(q);
+	double d0=SKY_D5*pow(10,x/5)*LY; // stars nearer than ~this are resolved
+	double dlon=2*PI/SKY_W;
+	int nray=SKY_W*SKY_H;
+	float *L=new float[nray*3];
+	double *E=new double[nray*SKY_NS];  // stars at exposure 0
+	double *A=new double[nray*SKY_NS];  // extinction (magnitudes)
+	double ntot=0;
+
+	// local star field: within the Render tab's "Near" distance stars use
+	// at least the average density around the eye, so every direction has
+	// nearby stars (the disk is thin; looking out of it would be empty)
+	double rnear=fgfar;
+	double nsum=0,ncnt=0;
+	{
+		double d=SKY_DMIN;
+		for(int k=0;k<SKY_NS && d*sq<rnear;k++,d*=q){
+			for(int ray=0;ray<nray;ray+=7){
+				if(k>=sky_nsteps[ray])
+					continue;
+				float v[6];
+				sky_unpack(sky_samples+(ray*SKY_NS+k)*SKY_NV,v);
+				nsum+=v[0];
+				ncnt++;
+			}
+		}
+	}
+	double dns_local=ncnt>0?nsum/ncnt:0;
+	// at least half the typical disk density: a star system is where
+	// stars are, even if it's above or below the disk
+	{
+		double dsum=0,dcnt=0;
+		for(int i=0;i<nray*SKY_NS;i+=13){
+			if(i%SKY_NS>=sky_nsteps[i/SKY_NS])
+				continue;
+			float v[6];
+			sky_unpack(sky_samples+i*SKY_NV,v);
+			if(v[0]>0){
+				dsum+=v[0];
+				dcnt++;
+			}
+		}
+		if(dcnt>0 && dns_local<0.5*dsum/dcnt)
+			dns_local=0.5*dsum/dcnt;
+	}
+
+	// pass 1: unresolved light and expected star counts
+	for(int j=0;j<SKY_H;j++){
+		double v1=-1+j*2.0/SKY_H, v2=v1+2.0/SKY_H;
+		double omega=dlon*(sin(sky_lat(v2))-sin(sky_lat(v1)));
+		for(int i=0;i<SKY_W;i++){
+			int ray=j*SKY_W+i;
+			float *smp=sky_samples+ray*SKY_NS*SKY_NV;
+			double lr=0,lg=0,lb=0,tau=0;
+			double d=SKY_DMIN;
+			for(int k=0;k<SKY_NS;k++,d*=q){
+				int s=ray*SKY_NS+k;
+				E[s]=0;
+				A[s]=1.0857*tau;
+				if(k>=sky_nsteps[ray])
+					continue;
+				float v[6];
+				sky_unpack(smp+k*SKY_NV,v);
+				double dns=v[0];
+				double dm=d*sq;
+				double dnse=dm<rnear && dns<dns_local?dns_local:dns; // star density
+				double dly=d*(q-1)/LY;
+				if(dnse<=0){ // no stars: dust only
+					tau+=bg_random*SKY_TAU*v[4]*dly;
+					continue;
+				}
+				double dmly=dm/LY;
+				double res=dm<d0?1:pow(dm/d0,-2.5); // resolved fraction
+				double e=v[5]*dly*(1-res); // milky way light (milkyway.expr)
+				// dust reddens: blue is absorbed most
+				lr+=e*v[1]*exp(-0.6*tau);
+				lg+=e*v[2]*exp(-0.8*tau);
+				lb+=e*v[3]*exp(-tau);
+				E[s]=SKY_K0*sky_stars*dnse*omega*dmly*dmly*dly*pow(dmly/SKY_D5,-2.5);
+				ntot+=E[s]*pow(10,sky_alpha*(x-A[s]));
+				tau+=bg_random*SKY_TAU*v[4]*dly; // Render tab "Dust"
+			}
+			L[ray*3]=lr; L[ray*3+1]=lg; L[ray*3+2]=lb;
+		}
+	}
+
+	// smooth the light a little (1-2-1 in both directions): the ray
+	// samples are jittered, which leaves texel to texel noise
+	{
+		float *T=new float[nray*3];
+		for(int j=0;j<SKY_H;j++)
+			for(int i=0;i<SKY_W;i++){
+				int a=j*SKY_W+(i+SKY_W-1)%SKY_W, b=j*SKY_W+i, c=j*SKY_W+(i+1)%SKY_W;
+				for(int n=0;n<3;n++)
+					T[b*3+n]=0.25f*L[a*3+n]+0.5f*L[b*3+n]+0.25f*L[c*3+n];
+			}
+		for(int j=0;j<SKY_H;j++)
+			for(int i=0;i<SKY_W;i++){
+				int a=(j>0?j-1:j)*SKY_W+i, b=j*SKY_W+i, c=(j<SKY_H-1?j+1:j)*SKY_W+i;
+				for(int n=0;n<3;n++)
+					L[b*3+n]=0.25f*T[a*3+n]+0.5f*T[b*3+n]+0.25f*T[c*3+n];
+			}
+		delete [] T;
+	}
+
+	// milky way texture: tone map relative to the bright part of the band
+	// so the core isn't washed out and an arm view isn't invisible
+	// - stretched like an astro photo (power curve) so the faint parts of
+	//   the band show without the core washing out
+	for(int i=0;i<nray*3;i++)
+		L[i]=(float)pow((double)L[i],SKY_GAMMA);
+	float *Y=new float[nray];
+	for(int i=0;i<nray;i++)
+		Y[i]=0.3*L[i*3]+0.5*L[i*3+1]+0.2*L[i*3+2];
+	std::nth_element(Y,Y+(int)(0.995*nray),Y+nray);
+	double yref=Y[(int)(0.995*nray)];
+	if(yref<=0)
+		yref=1;
+	// yref (the brightest part of the band) -> 50% at x=0
+	double gain=sky_band*pow(10,0.4*x*SKY_GAMMA)*0.7/yref;
+	// GPU ray march (galaxy.frag) uses the same light model
+	sky_q=q;
+	sky_d0=d0/LY;
+	sky_gain=gain;
+	sky_taus=bg_random*SKY_TAU;
+	unsigned char *pix=new unsigned char[nray*4];
+	for(int i=0;i<nray;i++){
+		// photographic response per channel: bright regions whiten
+		// rgb is premultiplied (blend ONE,ONE_MINUS_SRC_ALPHA)
+		double r=1-exp(-gain*L[i*3]);
+		double g=1-exp(-gain*L[i*3+1]);
+		double b=1-exp(-gain*L[i*3+2]);
+		double a=r>g?r:g;
+		a=a>b?a:b;
+		pix[i*4]=(unsigned char)(255*r+0.5);
+		pix[i*4+1]=(unsigned char)(255*g+0.5);
+		pix[i*4+2]=(unsigned char)(255*b+0.5);
+		pix[i*4+3]=(unsigned char)(255*a+0.5);
+	}
+	if(!sky_tex)
+		glGenTextures(1,&sky_tex);
+	glBindTexture(GL_TEXTURE_2D,sky_tex);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+	glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,SKY_W,SKY_H,0,GL_RGBA,GL_UNSIGNED_BYTE,pix);
+	glBindTexture(GL_TEXTURE_2D,0);
+	if(!sky_pix)
+		sky_pix=new unsigned char[nray*4];
+	memcpy(sky_pix,pix,nray*4);
+	delete [] pix;
+	delete [] Y;
+	delete [] L;
+
+	// pass 2: star catalog
+	// - too many stars (long exposures): drop the faintest
+	double xe=x;
+	if(ntot>SKY_MAXSTARS)
+		xe=x-log10(ntot/SKY_MAXSTARS)/sky_alpha;
+	int maxn=SKY_MAXSTARS+SKY_MAXSTARS/4;
+	if(!sky_list)
+		sky_list=new SkyStar[SKY_MAXLIST];
+	sky_nstars=0;
+	int hist[16]={0};
+	for(int j=0;j<SKY_H && sky_nstars<maxn;j++){
+		double v1=-1+j*2.0/SKY_H;
+		for(int i=0;i<SKY_W && sky_nstars<maxn;i++){
+			int ray=j*SKY_W+i;
+			double lon1=-PI+i*dlon;
+			double d=SKY_DMIN;
+			for(int k=0;k<sky_nsteps[ray] && sky_nstars<maxn;k++,d*=q){
+				int s=ray*SKY_NS+k;
+				if(E[s]<=0)
+					continue;
+				double nexp=E[s]*pow(10,sky_alpha*(xe-A[s]));
+				unsigned int h=sky_hash(ray,k);
+				double t=0;
+				while(sky_nstars<maxn){
+					t-=log(sky_rand(h));      // next brightest star (Poisson)
+					if(t>nexp)
+						break;
+					double dm=log10(E[s]/t)/sky_alpha-A[s]+x; // mag above limit
+					double lon=lon1+sky_rand(h)*dlon;
+					double lat=sky_lat(v1+sky_rand(h)*2.0/SKY_H);
+					double r=d*(1+sky_rand(h)*(q-1));
+					double cl=cos(lat);
+					SkyStar &st=sky_list[sky_nstars++];
+					st.p=sky_eye+Point(cl*cos(lon),sin(lat),cl*sin(lon))*r;
+					// Render tab: color intensity -> saturation, star size
+					// far/near -> faint/bright star size, size variability
+					int ci=(int)clamp(sky_rand(h)*ncolors,0,ncolors-1);
+					Color c=star_colors[ci].mix(WHITE,1-clamp(0.3+color_mix,0,1));
+					double a=clamp(0.15+0.2*dm,0.15,1);
+					st.c[0]=(float)c.red();
+					st.c[1]=(float)c.green();
+					st.c[2]=(float)c.blue();
+					st.c[3]=(float)a;
+					double sz=1.5*bgpt1*(1+0.25*fgpt1*(dm>2?dm-2:0));
+					sz*=1+0.3*fg_random*(sky_rand(h)-0.5);
+					st.pts=(float)clamp(sz,1,40);
+					st.dm=(float)dm;
+					st.glow=0;
+					hist[(int)clamp(dm,0,15)]++;
+				}
+			}
+		}
+	}
+	int ncat=sky_nstars;
+	// Render tab nova %: that fraction of the brightest stars get the
+	// glowing star sprite, scaled by nova size
+	{
+		double gmin=1e9;
+		for(int i=15,n=0;i>=0;i--){
+			n+=hist[i];
+			if(n>nova_density*ncat)
+				break;
+			gmin=i;
+		}
+		for(int i=0;i<ncat;i++)
+			if(sky_list[i].dm>=gmin)
+				sky_list[i].glow=1;
+	}
+	// star clouds: faint unresolved stars along the milky way (Render tab
+	// "Far" density), distributed like the band's brightness
+	{
+		int ncl=(int)(SKY_CLOUDS*bg_density);
+		double wsum=0;
+		for(int i=0;i<nray;i++)
+			wsum+=sky_pix[i*4+3];
+		for(int j=0;j<SKY_H && wsum>0;j++){
+			double v1=-1+j*2.0/SKY_H;
+			for(int i=0;i<SKY_W;i++){
+				int t=j*SKY_W+i;
+				unsigned char *p=sky_pix+t*4;
+				if(!p[3])
+					continue;
+				double nexp=ncl*p[3]/wsum;
+				unsigned int h=sky_hash(t,7777);
+				double tt=0;
+				while(sky_nstars<SKY_MAXLIST){
+					tt-=log(sky_rand(h));
+					if(tt>nexp)
+						break;
+					double lon=-PI+(i+sky_rand(h))*dlon;
+					double lat=sky_lat(v1+sky_rand(h)*2.0/SKY_H);
+					double cl=cos(lat);
+					SkyStar &st=sky_list[sky_nstars++];
+					st.p=sky_eye+Point(cl*cos(lon),sin(lat),cl*sin(lon))*(0.3*size);
+					double a=p[3]/255.0;
+					for(int n=0;n<3;n++) // band color, lightened
+						st.c[n]=(float)clamp(0.5+0.5*p[n]/(255.0*a),0,1);
+					st.c[3]=(float)(0.15+0.35*sky_rand(h));
+					st.pts=(float)clamp(1.2*bgpt1,1,4);
+					st.dm=-1; // not pickable
+					st.glow=0;
+				}
+			}
+		}
+	}
+	// pick only the brightest stars (picking every star is slow)
+	sky_pick_min=0;
+	for(int i=15,n=0;i>=0;i--){
+		n+=hist[i];
+		if(n>SKY_MAXPICK){
+			sky_pick_min=i+1;
+			break;
+		}
+	}
+	delete [] E;
+	delete [] A;
+	sky_list_dirty=true;
+	if(getenv("VTX_SKYDUMP"))
+		dump_sky(getenv("VTX_SKYDUMP"),gain);
+	cout<<"night sky: "<<ncat<<" stars (expected "<<(int)ntot<<") + "<<sky_nstars-ncat<<" in star clouds, exposure "<<x;
+	cout<<" brighter than limit by 0..6+ mag:";
+	for(int i=0;i<7;i++)
+		cout<<" "<<hist[i];
+	cout<<endl;
+}
+
+//-------------------------------------------------------------
+// StarTree::dump_sky() debug: write the whole sky (milky way and
+// catalog stars) as an equirectangular 24 bit BMP (env VTX_SKYDUMP)
+//-------------------------------------------------------------
+void StarTree::dump_sky(const char *path, double gain)
+{
+	const int W=1440, H=720;
+	float *img=new float[W*H*3];
+	for(int y=0;y<H;y++){
+		double lat=(0.5-(y+0.5)/H)*PI;
+		double v=sky_v(lat);
+		double fr=clamp((v+1)*0.5*SKY_H-0.5,0,SKY_H-1);
+		int r0=(int)fr, r1=r0+1<SKY_H?r0+1:r0;
+		double wy=fr-r0;
+		for(int x=0;x<W;x++){
+			double fc=(x+0.5)/W*SKY_W-0.5;
+			if(fc<0) fc+=SKY_W;
+			int c0=(int)fc, c1=(c0+1)%SKY_W;
+			double wx=fc-c0;
+			float *o=img+(y*W+x)*3;
+			o[0]=o[1]=o[2]=0;
+			int rr[4]={r0,r0,r1,r1}, cc[4]={c0,c1,c0,c1};
+			double ww[4]={(1-wy)*(1-wx),(1-wy)*wx,wy*(1-wx),wy*wx};
+			for(int n=0;n<4;n++){
+				unsigned char *p=sky_pix+(rr[n]*SKY_W+cc[n])*4;
+				o[0]+=p[0]/255.0*ww[n]; o[1]+=p[1]/255.0*ww[n]; o[2]+=p[2]/255.0*ww[n];
+			}
+		}
+	}
+	for(int i=0;i<sky_nstars;i++){
+		SkyStar &st=sky_list[i];
+		Point d=st.p-sky_eye;
+		double r=d.length();
+		double lat=asin(d.y/r), lon=atan2(d.z,d.x);
+		int cx=(int)((lon+PI)/(2*PI)*W), cy=(int)((0.5-lat/PI)*H);
+		int rad=(int)(st.pts/4);
+		for(int dy=-rad;dy<=rad;dy++)
+			for(int dx=-rad;dx<=rad;dx++){
+				int x=(cx+dx+W)%W, y=cy+dy;
+				if(y<0||y>=H||dx*dx+dy*dy>rad*rad+1) continue;
+				float *o=img+(y*W+x)*3;
+				for(int c=0;c<3;c++)
+					o[c]=o[c]*(1-st.c[3])+st.c[c]*st.c[3];
+			}
+	}
+	{ // raw texture (debug)
+		char tp[512];
+		sprintf(tp,"%s.tex.bmp",path);
+		FILE *tf=fopen(tp,"wb");
+		int TW=SKY_W*4, TH=SKY_H*4, rb=TW*3;
+		unsigned char h[54]={'B','M'};
+		*(int*)(h+2)=54+rb*TH; *(int*)(h+10)=54; *(int*)(h+14)=40;
+		*(int*)(h+18)=TW; *(int*)(h+22)=TH; *(short*)(h+26)=1; *(short*)(h+28)=24;
+		*(int*)(h+34)=rb*TH;
+		fwrite(h,1,54,tf);
+		unsigned char *ln=new unsigned char[rb];
+		for(int y=0;y<TH;y++){
+			for(int x=0;x<TW;x++){
+				unsigned char *p=sky_pix+((y/4)*SKY_W+x/4)*4;
+				ln[x*3]=p[2]; ln[x*3+1]=p[1]; ln[x*3+2]=p[0];
+			}
+			fwrite(ln,1,rb,tf);
+		}
+		delete [] ln;
+		fclose(tf);
+	}
+	FILE *fp=fopen(path,"wb");
+	if(fp){
+		int rowb=W*3, size=54+rowb*H;
+		unsigned char h[54]={'B','M'};
+		*(int*)(h+2)=size; *(int*)(h+10)=54; *(int*)(h+14)=40;
+		*(int*)(h+18)=W; *(int*)(h+22)=H; *(short*)(h+26)=1; *(short*)(h+28)=24;
+		*(int*)(h+34)=rowb*H;
+		fwrite(h,1,54,fp);
+		unsigned char *line=new unsigned char[rowb];
+		for(int y=H-1;y>=0;y--){
+			for(int x=0;x<W;x++){
+				float *o=img+(y*W+x)*3;
+				line[x*3]=(unsigned char)(255*clamp(o[2],0,1));
+				line[x*3+1]=(unsigned char)(255*clamp(o[1],0,1));
+				line[x*3+2]=(unsigned char)(255*clamp(o[0],0,1));
+			}
+			fwrite(line,1,rowb,fp);
+		}
+		delete [] line;
+		fclose(fp);
+		cout<<"night sky: wrote "<<path<<endl;
+	}
+	delete [] img;
+}
+
+// 4x4 column major matrix inverse (returns false if singular)
+static bool invert4(const double m[16], double inv[16])
+{
+	inv[0]=m[5]*m[10]*m[15]-m[5]*m[11]*m[14]-m[9]*m[6]*m[15]+m[9]*m[7]*m[14]+m[13]*m[6]*m[11]-m[13]*m[7]*m[10];
+	inv[4]=-m[4]*m[10]*m[15]+m[4]*m[11]*m[14]+m[8]*m[6]*m[15]-m[8]*m[7]*m[14]-m[12]*m[6]*m[11]+m[12]*m[7]*m[10];
+	inv[8]=m[4]*m[9]*m[15]-m[4]*m[11]*m[13]-m[8]*m[5]*m[15]+m[8]*m[7]*m[13]+m[12]*m[5]*m[11]-m[12]*m[7]*m[9];
+	inv[12]=-m[4]*m[9]*m[14]+m[4]*m[10]*m[13]+m[8]*m[5]*m[14]-m[8]*m[6]*m[13]-m[12]*m[5]*m[10]+m[12]*m[6]*m[9];
+	inv[1]=-m[1]*m[10]*m[15]+m[1]*m[11]*m[14]+m[9]*m[2]*m[15]-m[9]*m[3]*m[14]-m[13]*m[2]*m[11]+m[13]*m[3]*m[10];
+	inv[5]=m[0]*m[10]*m[15]-m[0]*m[11]*m[14]-m[8]*m[2]*m[15]+m[8]*m[3]*m[14]+m[12]*m[2]*m[11]-m[12]*m[3]*m[10];
+	inv[9]=-m[0]*m[9]*m[15]+m[0]*m[11]*m[13]+m[8]*m[1]*m[15]-m[8]*m[3]*m[13]-m[12]*m[1]*m[11]+m[12]*m[3]*m[9];
+	inv[13]=m[0]*m[9]*m[14]-m[0]*m[10]*m[13]-m[8]*m[1]*m[14]+m[8]*m[2]*m[13]+m[12]*m[1]*m[10]-m[12]*m[2]*m[9];
+	inv[2]=m[1]*m[6]*m[15]-m[1]*m[7]*m[14]-m[5]*m[2]*m[15]+m[5]*m[3]*m[14]+m[13]*m[2]*m[7]-m[13]*m[3]*m[6];
+	inv[6]=-m[0]*m[6]*m[15]+m[0]*m[7]*m[14]+m[4]*m[2]*m[15]-m[4]*m[3]*m[14]-m[12]*m[2]*m[7]+m[12]*m[3]*m[6];
+	inv[10]=m[0]*m[5]*m[15]-m[0]*m[7]*m[13]-m[4]*m[1]*m[15]+m[4]*m[3]*m[13]+m[12]*m[1]*m[7]-m[12]*m[3]*m[5];
+	inv[14]=-m[0]*m[5]*m[14]+m[0]*m[6]*m[13]+m[4]*m[1]*m[14]-m[4]*m[2]*m[13]-m[12]*m[1]*m[6]+m[12]*m[2]*m[5];
+	inv[3]=-m[1]*m[6]*m[11]+m[1]*m[7]*m[10]+m[5]*m[2]*m[11]-m[5]*m[3]*m[10]-m[9]*m[2]*m[7]+m[9]*m[3]*m[6];
+	inv[7]=m[0]*m[6]*m[11]-m[0]*m[7]*m[10]-m[4]*m[2]*m[11]+m[4]*m[3]*m[10]+m[8]*m[2]*m[7]-m[8]*m[3]*m[6];
+	inv[11]=-m[0]*m[5]*m[11]+m[0]*m[7]*m[9]+m[4]*m[1]*m[11]-m[4]*m[3]*m[9]-m[8]*m[1]*m[7]+m[8]*m[3]*m[5];
+	inv[15]=m[0]*m[5]*m[10]-m[0]*m[6]*m[9]-m[4]*m[1]*m[10]+m[4]*m[2]*m[9]+m[8]*m[1]*m[6]-m[8]*m[2]*m[5];
+	double det=m[0]*inv[0]+m[1]*inv[4]+m[2]*inv[8]+m[3]*inv[12];
+	if(det==0)
+		return false;
+	for(int i=0;i<16;i++)
+		inv[i]/=det;
+	return true;
+}
+
+//-------------------------------------------------------------
+// StarTree::render_band() draw the milky way texture behind the view
+// - called inside the galaxy matrix (tree-local coords) with the galaxy
+//   program set. Draws a screen quad whose texture coords are the view
+//   directions of its corners in tree-local coords
+//-------------------------------------------------------------
+void StarTree::render_band()
+{
+	if(!sky_tex)
+		return;
+	// VTX loads the whole camera transform into GL_PROJECTION (modelview
+	// is usually identity): invert projection*modelview and unproject
+	GLdouble M[16],P[16],C[16],I[16];
+	glGetDoublev(GL_MODELVIEW_MATRIX,M);
+	glGetDoublev(GL_PROJECTION_MATRIX,P);
+	for(int c=0;c<4;c++)
+		for(int r=0;r<4;r++){
+			double t=0;
+			for(int n=0;n<4;n++)
+				t+=P[n*4+r]*M[c*4+n];
+			C[c*4+r]=t;
+		}
+	if(!invert4(C,I))
+		return;
+	static const double cx[4]={-1,1,1,-1};
+	static const double cy[4]={-1,-1,1,1};
+
+	glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_TEXTURE_BIT|GL_CURRENT_BIT);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE); // planets can leave culling on (the quad vanished)
+	glDepthMask(GL_FALSE);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA); // premultiplied
+	// high texture units: lower ones can hold textures other passes bind once
+	glActiveTextureARB(GL_TEXTURE0+SKY_TEXUNIT);   // galaxy.frag skytex
+	glBindTexture(GL_TEXTURE_2D,sky_tex);
+	glActiveTextureARB(GL_TEXTURE0+SKY_TEXUNIT+1); // skyvol
+	glBindTexture(GL_TEXTURE_3D,sky_vol);
+	glActiveTextureARB(GL_TEXTURE0+SKY_TEXUNIT+2); // skydust
+	glBindTexture(GL_TEXTURE_3D,sky_dvol);
+	glActiveTextureARB(GL_TEXTURE0);
+	glMatrixMode(GL_PROJECTION);
+	glPushMatrix();
+	glLoadIdentity();
+	glMatrixMode(GL_MODELVIEW);
+	glPushMatrix();
+	glLoadIdentity();
+	glColor4d(1,1,1,1);
+	// write alpha like the star sprites: later passes (e.g. a planet's
+	// atmosphere) treat pixels with no alpha as empty background
+	glBegin(GL_QUADS);
+	for(int i=0;i<4;i++){
+		double q[2][3];
+		for(int z=0;z<2;z++){ // unproject at two depths
+			double v[4]={cx[i],cy[i],z?0.5:-1.0,1};
+			double w=0;
+			for(int n=0;n<4;n++)
+				w+=I[n*4+3]*v[n];
+			for(int r=0;r<3;r++){
+				double t=0;
+				for(int n=0;n<4;n++)
+					t+=I[n*4+r]*v[n];
+				q[z][r]=t/w;
+			}
+		}
+		double X=q[1][0]-q[0][0], Y=q[1][1]-q[0][1], Z=q[1][2]-q[0][2];
+		glTexCoord3d(X,Y,Z);
+		if(GLSLMgr::TexCoordsID>=0) // index<-1.5: band (galaxy.frag)
+			glVertexAttrib4d(GLSLMgr::TexCoordsID,-2,0,1,0.5);
+		glVertex3d(cx[i],cy[i],0);
+	}
+	glEnd();
+	glMatrixMode(GL_PROJECTION);
+	glPopMatrix();
+	glMatrixMode(GL_MODELVIEW);
+	glPopMatrix();
+	glPopAttrib();
+}
+
+//-------------------------------------------------------------
+// StarTree::render_sky_stars() draw the star catalog
+// - called with the galaxy (sprite) program set
+//-------------------------------------------------------------
+void StarTree::render_sky_stars()
+{
+	if(!sky_list || !sky_nstars)
+		return;
+	glDisable(GL_LIGHTING);
+	glDisable(GL_FOG);
+	glEnable(GL_BLEND);
+	glDisable(GL_DEPTH_TEST);
+	if(sky_list_dirty || !sky_dlist){
+		if(!sky_dlist)
+			sky_dlist=glGenLists(1);
+		glNewList(sky_dlist,GL_COMPILE);
+		glBegin(GL_POINTS);
+		for(int i=0;i<sky_nstars;i++){
+			SkyStar &st=sky_list[i];
+			glColor4fv(st.c);
+			if(GLSLMgr::TexCoordsID>=0){
+				if(st.glow) // star sprite with glow (Render tab nova size)
+					glVertexAttrib4d(GLSLMgr::TexCoordsID,0.001,0,st.pts*3*nova_size,0.5);
+				else        // index<0: round dot (galaxy.frag)
+					glVertexAttrib4d(GLSLMgr::TexCoordsID,-1,0,st.pts,0.5);
+			}
+			glVertex3dv((double*)(&st.p));
+		}
+		glEnd();
+		glEndList();
+		sky_list_dirty=false;
+	}
+	glCallList(sky_dlist);
+	glEnable(GL_DEPTH_TEST);
+	fgpts=0;
+	bgpts=sky_nstars;
+}
+
+//-------------------------------------------------------------
+// StarTree::point() selected point (tree-local)
+// - a night sky pick is a catalog star (see select())
+//-------------------------------------------------------------
+Point StarTree::point(OctNode *n)
+{
+	SkyStar *st=(SkyStar*)n;
+	if(sky_list && st>=sky_list && st<sky_list+sky_nstars){
+		selpt=st->p;
+		return selpt;
+	}
+	return OctTree::point(n);
 }
 
 //-------------------------------------------------------------

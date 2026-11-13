@@ -217,6 +217,11 @@ Rock3DMgr::Rock3DMgr(int i) : PlacementMgr(i)
 #endif
    set_testDensity(true);
    set_useaveht(true);
+   // skip size levels below a pixel (PlacementMgr::valid()), as plants and
+   // sprites do: such rocks aren't drawn (getLODResolution() 0), but every
+   // level was evaluated over all the visible terrain with the 27 cell
+   // neighbor search - millions of placements and seconds per view
+   set_testpts(true);
 }
 int Rock3DMgr::getLODResolution(double pts) {
 	if(pts<kRockLodTable[0].res)

@@ -189,6 +189,13 @@ protected:
 public:
 	double scale;
 	double rate;
+	// optional cap on the highest noise order (anti-aliasing for callers
+	// that sample a noise field sparsely, e.g. the galaxy night sky)
+	static bool   lod_set;
+	static double lod_order;
+	// lod_set with the pixel shader's rule (noise_funcs.h Noise()): orders
+	// limited to lod_order-log2(L^start), faded out over orders 1..-1
+	static bool   lod_gpu;
 
 	double mn,mx,ma,mb;
     int type;

@@ -9,6 +9,40 @@
 #include <map>
 #include <unordered_set>
 #include <unordered_map>
+#include <chrono>
+
+// ---- placement cost per frame (placement_timing(), call it after a frame) ----
+//#define DEBUG_PLACEMENT_TIMING
+#ifdef DEBUG_PLACEMENT_TIMING
+static double pt_eval_ms=0, pt_reset_ms=0;
+static long long pt_eval_calls=0, pt_lookups=0, pt_nlookups=0, pt_chain=0, pt_made=0, pt_walked=0;
+static int pt_resets=0, pt_walks=0;
+struct PTimer {
+	double &acc; std::chrono::steady_clock::time_point t0;
+	PTimer(double &a):acc(a),t0(std::chrono::steady_clock::now()){}
+	~PTimer(){ acc+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count(); }
+};
+#endif
+void placement_timing()
+{
+#ifdef DEBUG_PLACEMENT_TIMING
+	long long live=0, maxchain=0, used=0;
+	if(PlacementMgr::hash){
+		for(int i=0;i<PlacementMgr::hashsize;i++){
+			long long c=0;
+			for(Placement *h=PlacementMgr::hash[i];h;h=h->next) c++;
+			live+=c; if(c) used++; if(c>maxchain) maxchain=c;
+		}
+	}
+	printf("placements: eval %lld calls %.0f ms | lookups %lld K nbr %lld K chain steps %lld K made %lld K"
+	       " | resets %d walks %d (%lld K entries) %.0f ms | table %lld K entries, %lld K buckets used, max chain %lld\n",
+		pt_eval_calls,pt_eval_ms,pt_lookups/1000,pt_nlookups/1000,pt_chain/1000,pt_made/1000,
+		pt_resets,pt_walks,pt_walked/1000,pt_reset_ms,live/1000,used/1000,maxchain);
+	pt_eval_ms=pt_reset_ms=0;
+	pt_eval_calls=pt_lookups=pt_nlookups=pt_chain=pt_made=pt_walked=0;
+	pt_resets=pt_walks=0;
+#endif
+}
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -185,6 +219,7 @@ int PlacementMgr::new_placements=0;
 int PlacementMgr::bad_pts=0;
 int PlacementMgr::hashsize=HASHSIZE;
 bool PlacementMgr::hash_dirty=true;
+long long PlacementMgr::entries=0;
 double PlacementMgr::render_ptsize=1;
 double PlacementMgr::adapt_ptsize=1;
 double PlacementMgr::collect_minpts=1;
@@ -250,6 +285,7 @@ void PlacementMgr::setHashcode(){
 void PlacementMgr::free_htable()
 {
     Stats.cfreed=0;
+    entries=0;
     if(!hash) 
     	return;
     //cout<<"PlacementMgr::free_htable"<<endl;
@@ -270,6 +306,26 @@ void PlacementMgr::free_htable()
 }
 
 //-------------------------------------------------------------
+// PlacementMgr::reset_pass() clear every placement's per pass state
+// - for Map::render_objects(): it collects one object layer from a fresh
+//   eval pass. It used to free the whole table for that, so every view
+//   change rebuilt all placements (millions with small rocks), each
+//   running its layer's density expression: seconds per frame. A
+//   placement's cell, center, radius and validity only depend on its
+//   manager's settings (changes there free the table: Scene::rebuild()),
+//   so clearing the per pass state gives the same result
+//-------------------------------------------------------------
+void PlacementMgr::reset_pass()
+{
+    if(!hash)
+        return;
+    for(int i=0; i<hashsize; i++)
+        for(Placement* h = hash[i]; h; h = h->next)
+            h->clear_pass();
+    hash_dirty=false;
+}
+
+//-------------------------------------------------------------
 // PlacementMgr::reset() reset for eval pass
 //-------------------------------------------------------------
 void PlacementMgr::reset()
@@ -283,12 +339,20 @@ void PlacementMgr::reset()
     // per call. Placement state only changes in eval() (which sets
     // hash_dirty), so when nothing was evaluated since the last reset the
     // walk would only re-clear flags that are already clear - skip it.
+#ifdef DEBUG_PLACEMENT_TIMING
+    pt_resets++;
+    PTimer ptimer(pt_reset_ms);
+    if(hash_dirty) pt_walks++;
+#endif
     if(hash_dirty){
     for(int i=0; i<hashsize; i++){
         Placement* h = hash[i];
         while(h){  // ⭐ Loop through chain
             h->reset();
             h = h->next;
+#ifdef DEBUG_PLACEMENT_TIMING
+            pt_walked++;
+#endif
         }
     }
     hash_dirty=false;
@@ -601,6 +665,10 @@ void PlacementMgr::eval()
 	if(density <= 0 || !hash)
 	   return;  // skip early — was checked in Placement::eval() before calling this
 	hash_dirty=true;  // placements may be added or their state changed below
+#ifdef DEBUG_PLACEMENT_TIMING
+	pt_eval_calls++;
+	PTimer ptimer(pt_eval_ms);
+#endif
 
     Point4D p;
     Point4D pv=TheNoise.get_point();
@@ -664,6 +732,9 @@ void PlacementMgr::eval()
         // ⭐ MODIFIED: Search chain for matching placement
         Placement* h = hash[n];
         Placement* found = nullptr;
+#ifdef DEBUG_PLACEMENT_TIMING
+        pt_lookups++;
+#endif
                 
         // Search chain for existing placement with same point
         while(h){
@@ -680,6 +751,9 @@ void PlacementMgr::eval()
             h = h->next;
             if(h)
                 Stats.cchained++;
+#ifdef DEBUG_PLACEMENT_TIMING
+            pt_chain++;
+#endif
         }
         
         // If not found, create new placement. An empty cell (no placement
@@ -690,6 +764,10 @@ void PlacementMgr::eval()
         // leaving square seams in craters, rocks etc.
         if(!found){
             Placement* c = make(pc, n);
+            entries++;
+#ifdef DEBUG_PLACEMENT_TIMING
+            pt_made++;
+#endif
             c->next = hash[n];
             hash[n] = c;
             found = c;
@@ -757,6 +835,9 @@ void PlacementMgr::find_neighbors(Placement *placement)
                                 placement->point.w+l);
 
         			int n=hashPoint(pc,lvl,id);
+#ifdef DEBUG_PLACEMENT_TIMING
+                    pt_nlookups++;
+#endif
                                  
 #ifdef DEBUG_PLACEMENTS
                     Stats.nvisits++;
@@ -794,7 +875,11 @@ void PlacementMgr::find_neighbors(Placement *placement)
                     else{
                         // Not found in chain, create new
                         Placement* c = make(pc, n);
-                        
+                        entries++;
+#ifdef DEBUG_PLACEMENT_TIMING
+                        pt_made++;
+#endif
+
                         // ⭐ Add to front of chain
                         //if(c->flags.s.valid){
                         c->next = hash[n];
@@ -923,6 +1008,17 @@ Placement::Placement(PlacementMgr &pmgr,Point4DL &pt, int n) : point(pt)
  	p=(p+0.5)*mgr->size;
 	double rtest=rands[hid]+0.5;
 
+	// cells away from the surface (the sphere test below) are rejected
+	// before the density expression: most of a cell's 26 neighbors (see
+	// find_neighbors()) are above or below the surface, and evaluating the
+	// expression for them was most of the placement cost. Same result: a
+	// placement must pass both tests, and neither changes any state
+	if(!(images.building() && TheNoise.noise3D())){
+		double d0=fabs(p.length()-1);
+		if(d0>(mgr->ntest()?mgr->size:0.4*mgr->size))
+			return;
+	}
+
 	if(mgr->dexpr){  // density expr
 		Point4D p1=p*TheNoise.scale+TheNoise.offset;
 	    SPUSH;
@@ -1044,6 +1140,13 @@ void Placement::reset(){
 	flags.s.active=0;
 	visits=0;
 	dist=1e6;
+}
+// state of a fresh placement for a new eval pass (as constructed)
+void Placement::clear_pass(){
+	reset();
+	hits=0;
+	ht=density=0;
+	aveht=avedensity=wtsum=0;
 }
 void Placement::dump(){
 	if(flags.s.valid && flags.s.active){

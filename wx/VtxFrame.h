@@ -21,6 +21,8 @@ public:
     void update_tooltip();
     void OnToolEnter(wxCommandEvent& event);
     void hide_tooltip();
+    void update_control_tip();
+    void show_tip(wxWindow *owner, const wxString &text, wxPoint pos);
     void OnExit(wxCommandEvent& event);
     void OnAbout(wxCommandEvent& event);
     void OnShowTB1(wxCommandEvent& event);
@@ -74,6 +76,7 @@ private:
     wxLongLong m_hover_start;          // when the pointer reached it (ms)
     wxPopupWindow *m_tip;              // toolbar tooltip (see update_tooltip)
     wxStaticText  *m_tip_text;
+    wxWindow *m_hover_win;             // control under the pointer with tooltip text
     VtxScene  *m_canvas;
     wxToolBar *m_tbar1;
     wxString   m_last_image;

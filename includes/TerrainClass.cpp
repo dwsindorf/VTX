@@ -1080,6 +1080,10 @@ void TNgloss::eval()
 //************************************************************
 // TNnoise class
 //************************************************************
+bool   TNnoise::lod_set=false;
+double TNnoise::lod_order=0;
+bool   TNnoise::lod_gpu=false;
+
 TNnoise::TNnoise(int t, TNode *a) : TNvector(a)
 {
 	type=t;
@@ -1397,11 +1401,34 @@ void TNnoise::eval()
 #endif
 		}
 	}
+	double gpu_fade=1;
+	if(lod_set && lod_gpu){ // as Noise() in noise_funcs.h
+		double L=n>4?args[4]:Noise::dflt_L;
+		double o=lod_order-args[0]*log(L)/log(2.0);
+		o=args[1]<o?args[1]:o;
+		gpu_fade=clamp(0.5*(o+1),0,1);
+		if(gpu_fade<=0){
+			S0.s=0;
+			return;
+		}
+		args[1]=o>1?o:1;
+	}
+	else if(lod_set){ // highest order allowed (fractional: smooth fade)
+		// lod_order is log2 of the highest frequency; octave i has
+		// frequency L^i (L: lacunarity), so convert to octaves of L
+		double L=n>4?args[4]:Noise::dflt_L;
+		double lo=lod_order;
+		if(L>1.01 && fabs(L-2.0)>1e-6)
+			lo*=log(2.0)/log(L);
+		double lmax=lo-args[0];
+		if(args[1]>lmax)
+			args[1]=lmax>0?lmax:0;
+	}
 
     if(args[1]>0 && ampl>0)
 	  f=TheNoise.eval(type,n,args);
 	  
-	 S0.s=ampl*(f*ma+mb+offset);
+	 S0.s=gpu_fade*ampl*(f*ma+mb+offset);
     	
 //    if(ampl==0)
 //    	S0.s=offset;

@@ -5,6 +5,7 @@ varying vec4 Color;
 
 varying float distance;
 varying vec4 galaxyVars;
+varying vec3 Dir;  // milky way band: view direction (galaxy coords)
 
 void main(void) {
 	gl_Position = ftransform();
@@ -19,5 +20,6 @@ void main(void) {
 	galaxyVars.y=ss;
 	galaxyVars.z=TextureAttributes.x;
 	galaxyVars.w=TextureAttributes.w;
+	Dir=gl_MultiTexCoord0.xyz;
 		
 }

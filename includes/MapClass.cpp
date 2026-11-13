@@ -1374,7 +1374,18 @@ void  Map::render_objects(PlaceObjMgr &mgr){
 	
 	CurrentScope->set_spass();
 	mgr.free();
-	PlacementMgr::free_htable(); 
+	// fresh placement state for this layer's eval pass: only the per pass
+	// state is cleared (reset_pass()); placements are kept (rebuilding them
+	// all cost seconds per frame with small 3D rocks, and freeing on every
+	// detail change rebuilt them several times while the first view
+	// built). Edits that change placements free the table (Scene::rebuild()
+	// via VtxTabsMgr::invalidateObject()), and it's freed here when it gets
+	// too big (it grows as the view moves over new terrain)
+	const long long MAX_PLACEMENTS=4000000;
+	if(PlacementMgr::entries>MAX_PLACEMENTS)
+		PlacementMgr::free_htable();
+	else
+		PlacementMgr::reset_pass();
 	double d1=clock();
 	int j=0;
 	for(int i=0;i<n;i++){

@@ -282,6 +282,15 @@ public:
 	void move_focus(Point &p);
 	Point get_focus(void *);
 	bool setProgram();
+	// night sky expressions (dust.expr, milkyway.expr): evaluated by
+	// StarTree::march_sky() at the sample points
+	static const char *def_dust_expr;
+	static const char *def_milkyway_expr;
+	TNode *dust_expr;
+	TNode *milkyway_expr;
+	double skyNoise(TNode *expr, Point &p);
+	int getSkyFunction(const char *name, char *buff);
+	void setSkyFunction(const char *name, char *expr);
 	void set_vars();
 	void get_vars();
 	void addNewSystem();

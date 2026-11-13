@@ -1379,6 +1379,7 @@ Galaxy::Galaxy(double s) : DensityCloud(s*LY)
 	tree=new StarTree(s);
 	tree->object=this;
 	all_exclude();
+	dust_expr=milkyway_expr=0;
 }
 Galaxy::Galaxy(Orbital *m,double s) : DensityCloud(m,s*LY)
 {
@@ -1388,6 +1389,7 @@ Galaxy::Galaxy(Orbital *m,double s) : DensityCloud(m,s*LY)
 	tree=new StarTree(s);
 	tree->object=this;
 	all_exclude();
+	dust_expr=milkyway_expr=0;
 	validate();
 }
 Galaxy::~Galaxy()
@@ -1488,6 +1490,7 @@ void Galaxy::rebuild()
 {
 	if(invalid()){
 		tree->rebuild();
+		((StarTree*)tree)->sky_invalidate();
 		validate();
 	}
 	ObjectNode::rebuild();
@@ -1600,17 +1603,49 @@ void Galaxy::setStarTexture(int id,char *name){
 }
 
 //-------------------------------------------------------------
+// night sky dust in the pixel shader: dust.expr's noise nodes
+//-------------------------------------------------------------
+static Array<TNnoise*> sky_noise_nodes;
+static void collect_sky_noise(TNode *n){
+	if(n->typeValue()==ID_NOISE)
+		sky_noise_nodes.add((TNnoise*)n);
+}
+
+//-------------------------------------------------------------
 // Galaxy::setProgram() set shader program
 // - When rendering to FBO GL_POINT_SPRITE_COORD_ORIGIN needs to
 //   be set to GL_LOWER_LEFT (otherwise rendering is done on the cpu
 //   which is much slower)
+// - night sky (inside view): dust.expr is compiled into galaxy.frag
+//   (SKY_DUST) like a volume cloud layer's Point Z (NPZ): noise nodes
+//   become Noise(id) (noise_funcs.h) with uniforms nvars[id], evaluated
+//   at each march sample with orders limited by the pixel footprint
 //-------------------------------------------------------------
 bool Galaxy::setProgram(){
 	StarTree *stars=(StarTree *)tree;
 
 	char frag_shader[128]="galaxy.frag";
 	char vert_shader[128]="galaxy.vert";
-	char defs[128]="";
+	char defs[MAXSTR+512]="";
+	sky_noise_nodes.reset();
+	if(stars->sky_active && stars->sky_vol && stars->sky_dtab_ok && dust_expr){
+		dust_expr->visit(collect_sky_noise);
+		int nn=sky_noise_nodes.size;
+		if(nn>0){
+			for(int i=0;i<nn;i++)
+				sky_noise_nodes[i]->id=i;
+			char expr[MAXSTR]="";
+			CurrentScope=&exprs;
+			CurrentScope->set_shader(1);
+			dust_expr->valueString(expr);
+			CurrentScope->set_shader(0);
+			sprintf(defs+strlen(defs),"#define NVALS %d\n#define SKY_DUST %s\n#define SKY_NTAB %d\n",
+				nn,expr,(int)StarTree::SKY_NTAB);
+			// double precision noise point (eye + offset): float rounding
+			// made blocks in dust close to the eye
+			addNoiseDP();
+		}
+	}
 	if(stars->render_fg())
 		strcpy(defs+strlen(defs),"#define FGSTARS\n");
 	if(stars->inside())
@@ -1627,6 +1662,20 @@ bool Galaxy::setProgram(){
 	}
 	GLSLVarMgr vars;
 	vars.newIntVar("startex",0);
+	stars->set_sky_vars(vars); // milky way ray march (inside view)
+	if(sky_noise_nodes.size){
+		// noise uniforms (TNnoise::setProgram evaluates the node: normal scope)
+		CurrentScope=&exprs;
+		int pm=exprs.passmode();
+		exprs.set_passmode(2);
+		double seed=TheNoise.rseed;
+		TheNoise.rseed=0;  // as Galaxy::skyNoise()
+		for(int i=0;i<sky_noise_nodes.size;i++)
+			sky_noise_nodes[i]->setProgram();
+		TheNoise.rseed=seed;
+		exprs.set_passmode(pm);
+		stars->set_sky_dust_vars(program);
+	}
 
 	if(stars->render_fg())
 		vars.newFloatVar("pointsize",stars->fgpt1);
@@ -1669,8 +1718,16 @@ void Galaxy::render_object()
 	//TheScene->set_matrix(0);
 	setMatrix();
 	StarTree *stars=(StarTree *)tree;
-	tree->sort_nodes=true;
-	tree->sortNodes();
+
+	// inside the star disk: night sky (milky way + star catalog) instead
+	// of the octree cell sprites (see StarTree::update_sky())
+	stars->make_current();
+	stars->scale();
+	bool sky=Render.draw_shaded() && stars->update_sky();
+	if(!sky){
+		tree->sort_nodes=true;
+		tree->sortNodes();
+	}
 
 	stars->set_render_fg(stars->inside());
 	stars->set_render_bg(true);
@@ -1696,7 +1753,12 @@ void Galaxy::render_object()
 			setStarTexture(1,"star1");
 		glBindTexture(GL_TEXTURE_2D, star_image[1]);
 	}
-	DensityCloud::render_object();
+	if(sky){ // milky way band then the star catalog (galaxy program)
+		stars->render_band();
+		stars->render_sky_stars();
+	}
+	else
+		DensityCloud::render_object();
 	if(TheScene->focusobj==this) // highlight selected star (tree-local)
 	    tree->draw_selpt();
 	glActiveTextureARB(GL_TEXTURE0);
@@ -1769,6 +1831,87 @@ void Galaxy::addNewSystem()
     fixed_rands=false;
 }
 //------------------------------------------------------------
+// night sky expressions
+// - dust.expr: dust cloud shape (normalized over the galaxy, so offset
+//   and scale don't matter; strength: Render tab Dust). Coordinates in
+//   units of 1000 ly: start order 0 gives clouds ~1000 ly across
+//   noise gives broad dust clouds and lanes
+// - milkyway.expr: milky way light (unresolved starlight) per unit
+//   length; DENSITY is the star density (the stars always use it). The
+//   galaxy density is often nearly on/off, so noise shapes the light
+// - point coordinates as in noise.expr (fraction of the galaxy size)
+//------------------------------------------------------------
+const char *Galaxy::def_dust_expr="noise(GRADIENT,2,6,0.5,0.5,2)";
+const char *Galaxy::def_milkyway_expr="DENSITY*(1+noise(GRADIENT,2,5,0.5,0.5,2))";
+
+//------------------------------------------------------------
+// Galaxy::skyNoise() evaluate a night sky expression at p
+//-------------------------------------------------------------
+double Galaxy::skyNoise(TNode *expr, Point &p)
+{
+	if(!expr)
+		return 0;
+	Point ps=p.spherical();
+	TheNoise.theta=ps.x;
+	TheNoise.phi=ps.y;
+	Theta=ps.x;
+	Phi=ps.y;
+	Radius=ps.z;
+	CurrentScope=&exprs;
+	TheNoise.offset=TheNoise.scale=0.5;
+	Td.p=p;  // noise reads the point from Td too (stale otherwise)
+	Point pr=p+0.5;
+	TheNoise.set(pr);
+	INIT;
+	S0.p=Point(0,0,0);
+	// fixed seed: the GPU dust (Galaxy::setProgram()) must match
+	double seed=TheNoise.rseed;
+	TheNoise.rseed=0;
+	expr->eval();
+	TheNoise.rseed=seed;
+	return S0.s;
+}
+
+//------------------------------------------------------------
+// Galaxy::getSkyFunction() night sky expression string
+//-------------------------------------------------------------
+int Galaxy::getSkyFunction(const char *name, char *buff)
+{
+	buff[0]=0;
+	TNvar *var=exprs.getVar((char*)name);
+	if(!var)
+		return 0;
+	TNode *expr=var->getExprNode();
+	if(!expr)
+		expr=var->right;
+	expr->valueString(buff);
+	return 1;
+}
+
+//------------------------------------------------------------
+// Galaxy::setSkyFunction() set & apply a night sky expression
+//-------------------------------------------------------------
+void Galaxy::setSkyFunction(const char *name, char *expr)
+{
+	TNvar *var=exprs.getVar((char*)name);
+	if(!var){
+		var=addExprVar(name,expr);
+	}
+	else{
+		var->setExpr(expr);
+		var->applyExpr();
+	}
+	if(var){
+		var->eval();
+		if(!strcmp(name,"dust.expr"))
+			dust_expr=var->right;
+		else
+			milkyway_expr=var->right;
+	}
+	((StarTree*)tree)->sky_invalidate();
+}
+
+//------------------------------------------------------------
 // Galaxy::set_vars() set local variables
 //-------------------------------------------------------------
 void Galaxy::set_vars()
@@ -1784,6 +1927,9 @@ void Galaxy::set_vars()
 	TSET("nova.density",nova_density);
 	TSET("nova.size",nova_size);
 	TSET("variability",fg_random);
+	TSET("sky.exposure",sky_exposure);
+	TSET("sky.stars",sky_stars);
+	TSET("sky.band",sky_band);
 
 }
 
@@ -1794,6 +1940,22 @@ void Galaxy::get_vars()
 {
 	DensityCloud::get_vars();
 	StarTree *tree_mgr=(StarTree*)tree;
+	// night sky expressions
+	CurrentScope=&exprs;
+	TNvar *var=exprs.getVar((char*)"dust.expr");
+	if(!var)
+		var=addExprVar("dust.expr",def_dust_expr);
+	if(var){
+		var->eval();
+		dust_expr=var->right;
+	}
+	var=exprs.getVar((char*)"milkyway.expr");
+	if(!var)
+		var=addExprVar("milkyway.expr",def_milkyway_expr);
+	if(var){
+		var->eval();
+		milkyway_expr=var->right;
+	}
 	TDGET("near.size",fgpt1);
 	TDGET("far.size",bgpt1);
 	TDGET("far.density",bg_density);
@@ -1803,6 +1965,9 @@ void Galaxy::get_vars()
 	TDGET("nova.density",nova_density);
 	TDGET("nova.size",nova_size);
 	TDGET("variability",fg_random);
+	TDGET("sky.exposure",sky_exposure);
+	TDGET("sky.stars",sky_stars);
+	TDGET("sky.band",sky_band);
 }
 
 //************************************************************
@@ -2488,21 +2653,20 @@ void Spheroid::set_focus(Point &selm)
 	FColor fg=View::syscolor[INFO_COLOR];
 	glColor3d(fg.red(),fg.green(),fg.blue());
 
-    p1=TheScene->unProject(v.x,v.y-8,v.z);
-    p2=TheScene->unProject(v.x,v.y+8,v.z);
-
-	glBegin(GL_LINES);
-	glVertex3dv(&(p1.x));
-	glVertex3dv(&(p2.x));
-	glEnd();
-
-    p1=TheScene->unProject(v.x-8,v.y,v.z);
-    p2=TheScene->unProject(v.x+8,v.y,v.z);
-
-	glBegin(GL_LINES);
-	glVertex3dv(&(p1.x));
-	glVertex3dv(&(p2.x));
-	glEnd();
+	// crosshair in normalized device coordinates (push_attributes() set
+	// identity matrices). Not unProject(x,y,z): it scales the offset from
+	// the screen center by 1-z, so a distant pick (z near 1) drew a tiny
+	// mark near the center instead of at the point
+	if(v.z>=0 && v.z<=1){
+		double sx=2.0/TheScene->viewport[2], sy=2.0/TheScene->viewport[3];
+		double cx=v.x*sx-1, cy=v.y*sy-1;
+		glBegin(GL_LINES);
+		glVertex3d(cx,cy-8*sy,0);
+		glVertex3d(cx,cy+8*sy,0);
+		glVertex3d(cx-8*sx,cy,0);
+		glVertex3d(cx+8*sx,cy,0);
+		glEnd();
+	}
 
 	glLineWidth(1.0f);
 
