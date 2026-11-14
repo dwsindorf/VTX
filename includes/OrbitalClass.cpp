@@ -1697,6 +1697,34 @@ bool Galaxy::setProgram(){
 }
 
 //-------------------------------------------------------------
+// Galaxy::setSampleProgram() program that samples the galaxy model for the
+// night sky (StarTree::sample_model(), galaxy_sample.frag)
+// - SKY_ENV: dust for a cloud amount of 1 (the night sky adds the clouds
+//   of the dust expression itself)
+//-------------------------------------------------------------
+bool Galaxy::setSampleProgram(){
+	StarTree *stars=(StarTree *)tree;
+	char frag_shader[128]="galaxy_sample.frag";
+	char vert_shader[128]="galaxy_sample.vert";
+	char defs[256]="#define SKY_ENV\n";
+	GLSLMgr::setDefString(defs);
+	GLSLMgr::loadProgram(vert_shader,frag_shader);
+	GLhandleARB program=GLSLMgr::programHandle();
+	if(!program){
+		cout << "Error building galaxy sample program "<< endl;
+		return false;
+	}
+	GLSLVarMgr vars;
+	stars->gv.seed=fmod(rseed*17.31,97.0); // as setVolumeProgram()
+	stars->set_volume_vars(vars);
+	vars.setProgram(program);
+	vars.loadVars();
+	GLSLMgr::loadVars();
+	GLSLMgr::setProgram();
+	return true;
+}
+
+//-------------------------------------------------------------
 // Galaxy::setVolumeProgram() volumetric galaxy program (outside view)
 //-------------------------------------------------------------
 bool Galaxy::setVolumeProgram(bool stars_pass){
@@ -1859,6 +1887,19 @@ void Galaxy::render_object()
 	if(sky){ // milky way band then the star catalog (galaxy program)
 		stars->render_band();
 		stars->render_sky_stars();
+		// near the switch to the outside view: its star catalog too (the
+		// bright stars of the galaxy seen from outside), fading out farther
+		// in where the night sky has its own stars
+		if(stars->vol_enabled && stars->sky_model && stars->sky_inw<0.98){
+			stars->vol_eye[0]=TheScene->vpoint.x;
+			stars->vol_eye[1]=TheScene->vpoint.y;
+			stars->vol_eye[2]=TheScene->vpoint.z;
+			stars->vstars_fade=1-stars->sky_inw;
+			if(setVolumeProgram(true))
+				stars->render_vol_stars();
+			stars->vstars_fade=1;
+			setProgram(); // (back to the night sky program: selection marker)
+		}
 	}
 	else if(!vol)
 		DensityCloud::render_object();

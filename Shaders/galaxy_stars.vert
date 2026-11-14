@@ -1,0 +1,63 @@
+// ########## begin galaxy_stars.vert #########################
+// Individual stars of the volumetric outside view (StarTree::render_vol_stars()):
+// positions are sampled on the CPU from the smooth profiles (disk, bulge,
+// ellipsoid, cluster); here the shared model (galaxy_model.h) decides how
+// each one looks:
+//  - disk stars are bright in the arms and star forming regions (young
+//    stars), faint between them
+//  - color: the local light color (blue in the arms, yellow in the bulge)
+//  - dimmed and reddened by the dust between the star and the eye
+// texcoord 0: luminosity, tint (0..1), component (0 disk, 1 bulge/halo),
+//             bright star (1) or dim (0); 2: the selected star (a large
+//             yellow star)
+uniform vec3 gv_eye;    // eye (normalized galaxy coordinates)
+uniform vec4 gv_stars;  // brightness, size of dim stars, size of bright stars, size variability
+varying vec4 SColor;
+
+#include "galaxy_model.h"
+
+void main(void) {
+	gl_Position = ftransform();
+	T=int(gv_type.x+0.5);
+	vec3 p=gl_Vertex.xyz*gv_iR;
+	vec3 e=galaxy(p);
+	float lum=gl_MultiTexCoord0.x;
+	float tint=gl_MultiTexCoord0.y;
+	float comp=gl_MultiTexCoord0.z;
+	float vis=comp>0.5?0.6:1.0;
+	if(comp<0.5 && T!=0 && T!=4 && T!=5)
+		vis=0.1+2.2*Arms;           // young stars in the arms
+	// color of the local light, toward white; some random spread
+	float mx=max(e.r,max(e.g,e.b));
+	vec3 c=mx>0.0?e/mx:vec3(1.0);
+	c=mix(c,vec3(1.0),0.35+0.3*tint);
+	// dust between the star and the eye (a few samples inside the bounds)
+	vec3 d=gv_eye-p;
+	float len=length(d);
+	d/=len;
+	float tn,tf,tau=0.0;
+	if(gv_dust.x>0.0 && gv_bounds(p,d,tn,tf)){
+		tf=min(tf,len);
+		const int NS=10;
+		float ds=(tf-tn)/float(NS);
+		for(int i=0;i<NS;i++){
+			EyeDist=len-(tn+(float(i)+0.5)*ds);
+			galaxy(p+d*(tn+(float(i)+0.5)*ds));
+			tau+=Dust*ds;
+		}
+	}
+	vec3 att=exp(-tau*vec3(0.65,0.8,1.0));
+	float b=gv_stars.x*lum*vis;
+	float kind=gl_MultiTexCoord0.w;
+	float base=kind>0.5?0.6*gv_stars.z:gv_stars.y;
+	// bright stars: smaller with distance from the eye (dim ones a little)
+	float near=clamp(1.6/max(len,0.05),0.3,2.5);
+	base*=kind>0.5?near:sqrt(near);
+	float sz=base*(0.8+0.6*sqrt(min(b,2.0)))*(1.0+0.6*gv_stars.w*(tint-0.5));
+	gl_PointSize=clamp(sz,1.0,9.0);
+	SColor=vec4(c*att*clamp(b,0.0,1.5)*step(0.01,base),1.0); // size 0: none
+	if(kind>1.5){ // the selected star
+		gl_PointSize=clamp(3.0*max(sz,3.0),12.0,24.0);
+		SColor=vec4(1.5,1.3,0.1,1.0);
+	}
+}

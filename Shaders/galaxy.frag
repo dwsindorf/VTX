@@ -6,8 +6,9 @@ uniform sampler3D skyvol;  // ray march samples: rgb color*light, a light+densit
 uniform sampler3D skydust; // ray march samples: r dust (CPU), g dust layer envelope
 uniform vec4 sky_p1;       // first distance (ly), step ratio, resolved distance (ly), gain
 uniform vec4 sky_p2;       // dust optical depth/ly, stretch, detail, dust detail
-uniform vec4 sky_p3;       // pixel angle, ray spacing angle, volume available
+uniform vec4 sky_p3;       // pixel angle, ray spacing angle, volume available, samples from the galaxy model (1 + how far in the eye is: 0..1)
 uniform vec3 sky_eye;      // eye (ly, galaxy coords)
+uniform vec4 sky_p4;       // black level
 varying vec3 Dir;
 
 #define SKY_NS 48
@@ -134,6 +135,19 @@ vec4 milkyway(vec3 d, vec2 uv){
             vec2 dt=texture3D(skydust,vec3(uv,(float(k)+0.5)/float(SKY_NS))).rg;
 #ifdef SKY_DUST
             float dust=dt.g>1e-3?dt.g*sky_dust(d,dm,dm*pix*2.0):0.0;
+            if(sky_p3.w>0.5 && dt.g>1e-3){
+                // samples from the galaxy model (as its dust: the lanes are
+                // partly smooth). One cloud value stands for the whole
+                // distance step, which is long far away: a single fine
+                // sample left holes the light shone through, so most of it
+                // is the clouds at the scale of the step
+                // (easing to the fine clouds alone farther into the disk:
+                // the detailed dust of the sky seen from within)
+                float cs=sky_dust(d,dm,max(0.3*dd,dm*pix*2.0));
+                float cf=dust/dt.g;
+                float c=mix(0.65*cs+0.35*cf,cf,clamp(sky_p3.w-1.0,0.0,1.0));
+                dust=dt.g*(0.15+0.85*c);
+            }
 #else
             float dust=dt.r;
 #endif
@@ -171,6 +185,7 @@ vec4 milkyway(vec3 d, vec2 uv){
     }
     L=pow(L,vec3(gamma));
     vec3 c=1.0-exp(-gain*L);
+    c=max(c-sky_p4.x,0.0)/(1.0-sky_p4.x); // black level
     return vec4(c,max(c.r,max(c.g,c.b)));
 }
 

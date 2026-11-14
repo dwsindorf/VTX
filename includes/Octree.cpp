@@ -19,6 +19,7 @@
 //#define DEBUG_RENDER
 
 //#define DEBUG_STARS
+//#define DEBUG_GALAXY   // night sky / galaxy model progress messages, sky dump (VTX_SKYDUMP)
 
 extern double Radius,Theta,Phi,Density;
 //extern int hits,visits,misses;
@@ -1500,6 +1501,12 @@ StarTree::StarTree(double s) : DensityTree(s,LY)
 	sky_q=1;
 	sky_d0=5;
 	sky_gain=1;
+	sky_gamma=0.5; // (SKY_GAMMA)
+	sky_model=false;
+	sky_inw=1;
+	sky_black=0;
+	sky_mscale=1;
+	sky_mR=1;
 	sky_taus=0;
 	for(int i=0;i<SKY_NPARAMS;i++)
 		sky_params[i]=-1;
@@ -1513,6 +1520,7 @@ StarTree::StarTree(double s) : DensityTree(s,LY)
 	vstars_n=0;
 	vstars_pick=0;
 	vstars_npick=0;
+	vstars_fade=1;
 	for(int i=0;i<12;i++)
 		vstars_key[i]=-1;
 	vol_eye[0]=vol_eye[1]=vol_eye[2]=0;
@@ -2079,7 +2087,7 @@ static inline void sky_unpack(const float *s, float v[6])
 	const unsigned char *b=(const unsigned char*)(s+1);
 	v[0]=s[0];
 	v[5]=s[2];
-	v[1]=b[0]/255.0f; v[2]=b[1]/255.0f; v[3]=b[2]/255.0f; v[4]=b[3]/64.0f;
+	v[1]=b[0]/255.0f; v[2]=b[1]/255.0f; v[3]=b[2]/255.0f; v[4]=b[3]/32.0f;
 }
 static inline void sky_pack(float *s, const float v[6])
 {
@@ -2088,7 +2096,7 @@ static inline void sky_pack(float *s, const float v[6])
 	s[2]=v[5];
 	for(int i=0;i<3;i++)
 		b[i]=(unsigned char)clamp(v[i+1]*255+0.5,0,255);
-	b[3]=(unsigned char)clamp(v[4]*64+0.5,0,255);
+	b[3]=(unsigned char)clamp(v[4]*32+0.5,0,255); // (0..8: the lanes of the galaxy model)
 }
 static inline unsigned int sky_hash(unsigned int a, unsigned int b)
 {
@@ -2209,7 +2217,7 @@ void StarTree::set_vol_stars_vars(GLSLVarMgr &vars)
 	vars.newFloatVec("gv_eye",(float)(vol_eye[0]/R),(float)(vol_eye[1]/R),(float)(vol_eye[2]/R));
 	// brightness, size of the dim stars (Far), of the bright stars (Near),
 	// size variability
-	vars.newFloatVec("gv_stars",0.6f,(float)bgpt1,(float)fgpt1,(float)fg_random);
+	vars.newFloatVec("gv_stars",(float)(0.6*vstars_fade),(float)bgpt1,(float)fgpt1,(float)fg_random);
 }
 
 //-------------------------------------------------------------
@@ -2252,7 +2260,28 @@ bool StarTree::update_sky()
 		return false;
 	double moved=TheScene->vpoint.distance(sky_eye);
 	bool keep=was && sky_samples && moved<=2*LY;
-	if(!keep && eye_sdist<-SKY_MARGIN*size*(was?1.5:1.0))
+	// - volumetric model, disk galaxies: the night sky only from inside
+	//   the star layer of the disk (a few scale heights). Above, below and
+	//   beyond the rim the volumetric view is used right up to it: it is
+	//   the same picture as from farther out, so the approach is seamless
+	bool disk_test=false;
+	// (not used: systems of existing files are up to ~0.1 radius off the
+	// plane, well outside the thin disk of the model: they lost their sky)
+	const bool thin_disk_switch=false;
+	if(vol_enabled && thin_disk_switch){
+		GalaxyModel g;
+		volume_model(g);
+		if(g.type!=GV_ELLIPTICAL && g.type!=GV_GLOBULAR && g.type!=GV_IRREGULAR){
+			disk_test=true;
+			double R=rmax>0?rmax:0.5*outer_radius*size;
+			Point e=TheScene->vpoint;
+			double r=sqrt(e.x*e.x+e.z*e.z)/R, y=fabs(e.y)/R;
+			double k=was?1.3:1.0;
+			if(!keep && (r>1.05*g.disk_outer*k || y>3.0*g.disk_height*k))
+				return false;
+		}
+	}
+	if(!disk_test && !keep && eye_sdist<-SKY_MARGIN*size*(was?1.5:1.0))
 		return false;
 	bool changed=false;
 	if(sky_dirty || !sky_samples || moved>2*LY){
@@ -2271,6 +2300,78 @@ bool StarTree::update_sky()
 		compose_sky();
 	sky_active=true;
 	return true;
+}
+
+//-------------------------------------------------------------
+// StarTree::sample_model() samples of the galaxy model around the eye
+// - the night sky (march_sky()) is built from the same model as the
+//   volumetric outside view: the model lives in a shader (galaxy_model.h),
+//   so it is sampled on the GPU (galaxy_sample.frag), one pass per distance
+//   step into a float texture, and read back
+// - returns emission r,g,b and dust (for a cloud amount of 1) for every
+//   distance step and ray ([(k*rays+ray)*4]; caller deletes), 0 on failure
+//-------------------------------------------------------------
+float *StarTree::sample_model(double q, double R)
+{
+	Galaxy *g=(Galaxy*)object;
+	int W=SKY_W,H=SKY_H,nray=W*H;
+	GLint fbo0=0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT,&fbo0);
+	GLhandleARB prog0=glGetHandleARB(GL_PROGRAM_OBJECT_ARB);
+	glPushAttrib(GL_ALL_ATTRIB_BITS);
+	float *buf=0;
+	GLuint tex=0,fbo=0;
+	glActiveTextureARB(GL_TEXTURE0);
+	glGenTextures(1,&tex);
+	glBindTexture(GL_TEXTURE_2D,tex);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+	glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F_ARB,W,H,0,GL_RGBA,GL_FLOAT,0);
+	glBindTexture(GL_TEXTURE_2D,0);
+	glGenFramebuffersEXT(1,&fbo);
+	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,fbo);
+	glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT,GL_COLOR_ATTACHMENT0_EXT,GL_TEXTURE_2D,tex,0);
+	bool ok=glCheckFramebufferStatusEXT(GL_FRAMEBUFFER_EXT)==GL_FRAMEBUFFER_COMPLETE_EXT;
+	if(ok && g->setSampleProgram()){
+		GLhandleARB prog=GLSLMgr::programHandle();
+		glDrawBuffer(GL_COLOR_ATTACHMENT0_EXT);
+		glReadBuffer(GL_COLOR_ATTACHMENT0_EXT);
+		glViewport(0,0,W,H);
+		glDisable(GL_BLEND);
+		glDisable(GL_DEPTH_TEST);
+		glDisable(GL_CULL_FACE);
+		glDisable(GL_ALPHA_TEST);
+		glDisable(GL_SCISSOR_TEST);
+		glDepthMask(GL_FALSE);
+		glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+		glClampColorARB(GL_CLAMP_FRAGMENT_COLOR_ARB,GL_FALSE);
+		glClampColorARB(GL_CLAMP_READ_COLOR_ARB,GL_FALSE);
+		float lat[SKY_H];
+		for(int j=0;j<H;j++)
+			lat[j]=(float)sky_lat(-1+(j+0.5)*2.0/H);
+		glUniform3fARB(glGetUniformLocationARB(prog,"gs_eye"),
+			(float)(sky_eye.x/R),(float)(sky_eye.y/R),(float)(sky_eye.z/R));
+		glUniform2fARB(glGetUniformLocationARB(prog,"gs_size"),(float)W,(float)H);
+		glUniform1fvARB(glGetUniformLocationARB(prog,"gs_lat[0]"),H,lat);
+		GLint dloc=glGetUniformLocationARB(prog,"gs_d");
+		buf=new float[(size_t)nray*SKY_NS*4];
+		double d=SKY_DMIN;
+		for(int k=0;k<SKY_NS;k++,d*=q){
+			glUniform2fARB(dloc,(float)(d/R),(float)q);
+			glBegin(GL_QUADS);
+			glVertex2f(-1,-1); glVertex2f(1,-1); glVertex2f(1,1); glVertex2f(-1,1);
+			glEnd();
+			glReadPixels(0,0,W,H,GL_RGBA,GL_FLOAT,buf+(size_t)k*nray*4);
+		}
+	}
+	else
+		cout<<"night sky: can't sample the galaxy model (using the cell density)"<<endl;
+	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,fbo0);
+	glDeleteFramebuffersEXT(1,&fbo);
+	glDeleteTextures(1,&tex);
+	glPopAttrib();
+	glUseProgramObjectARB(prog0);
+	return buf;
 }
 
 //-------------------------------------------------------------
@@ -2293,7 +2394,9 @@ void StarTree::march_sky()
 	double tsave=Theta, psave3=Phi;
 	int evals=0;
 	double dust_sum=0, dust_n=0, dust_pos=0;
+#ifdef DEBUG_GALAXY
 	cout<<"night sky: sampling galaxy around the eye ..."<<endl;
+#endif
 	int nray=SKY_W*SKY_H;
 	Point *dirs=new Point[nray];
 	float *draw=new float[nray*SKY_NS]; // raw dust expression values
@@ -2314,6 +2417,59 @@ void StarTree::march_sky()
 			sky_nsteps[ray]=k;
 		}
 	}
+	// structure from the galaxy model of the volumetric outside view, so
+	// the inside and outside views show the same galaxy: stars and light
+	// from its emission, the dust layer from its dust lanes. The amount of
+	// light is scaled to that of the cell density (as before the model),
+	// so the exposure settings keep their meaning
+	float *msamp=0;
+	double mscale=1;
+	double esum=0,dsum2=0;
+	double mR=rmax>0?rmax:0.5*outer_radius*size;
+	if(vol_enabled)
+		msamp=sample_model(q,mR);
+	if(msamp){
+		double so=0,sm=0;
+		double dd=SKY_DMIN;
+		sky_pass(object,1);
+		for(int k=0;k<SKY_NS;k++,dd*=q){
+			double dm=dd*sqrt(q);
+			for(int j=4;j<SKY_H;j+=8){
+				for(int i=8;i<SKY_W;i+=16){
+					int ray=j*SKY_W+i;
+					if(k>=sky_nsteps[ray])
+						continue;
+					Point pf=(sky_eye+dirs[ray]*dm)/size;
+					int sl;
+					double dns=point_density(pf,0,sl);
+					if(dns>0)
+						so+=dns*density_scale*dm;
+					const float *ms=msamp+((size_t)k*nray+ray)*4;
+					sm+=std::max(ms[0],std::max(ms[1],ms[2]))*dm;
+				}
+			}
+		}
+		if(sm>0 && so>0)
+			mscale=so/sm;
+		else{
+			delete [] msamp;
+			msamp=0;
+		}
+#ifdef DEBUG_GALAXY
+		cout<<"night sky: galaxy model samples, light scale "<<mscale<<endl;
+#endif
+	}
+	sky_model=msamp!=0;
+	sky_mscale=mscale;
+	sky_mR=mR;
+	double mdust=mR/LY*SKY_TAU*std::max(bg_random,1e-6); // model dust -> night sky dust
+	// thick disk: a layer of old stars several times the thickness of the
+	// model's thin disk, for the stars in the sky of systems well off the
+	// plane. Stars only: as light it would be a glow over the whole sky
+	GalaxyModel gmod;
+	volume_model(gmod);
+	bool thick=msamp && gmod.type!=GV_ELLIPTICAL && gmod.type!=GV_GLOBULAR && gmod.type!=GV_IRREGULAR;
+	double tk_h=6*gmod.disk_height, tk_a=0.6*gmod.disk_bright/(2*tk_h);
 	// near samples don't need the full angular resolution (the galaxy
 	// structure there spans many degrees): they are evaluated on a grid
 	// that is 8,4 or 2 times coarser for distances below 0.5,1.5 or 5% of
@@ -2344,7 +2500,9 @@ void StarTree::march_sky()
 				Point pf=p/size;
 				int sl;
 				sky_pass(object,1);
-				double dns=point_density(pf,0,sl);
+				const float *ms=msamp?msamp+((size_t)k*nray+ray)*4:0;
+				// (the brightest channel: light x color is then the model's emission)
+				double dns=ms?std::max(ms[0],std::max(ms[1],ms[2]))*mscale:point_density(pf,0,sl);
 				evals++;
 				// dust layer: around the noise-free disk mid plane (smooth,
 				// thinner than the stars); the expression gives its shape.
@@ -2355,10 +2513,12 @@ void StarTree::march_sky()
 					double rs=rnoise, ps=pnoise;
 					rnoise=pnoise=0;
 					Point gp=pf*size;
-					double ds=test_surface(gp);
+					double ds=ms?0:test_surface(gp);
 					rnoise=rs; pnoise=ps;
 					double env=clamp(0.5+ds/(SKY_DUST_LAYER*size),0,1);
-					if(env>0){
+					if(ms) // the dust lanes of the model
+						env=clamp(ms[3]/mdust,0,7.9);
+					if(env>1e-3){
 						// evaluated like the other sky expressions (color pass:
 						// in the density pass noise didn't vary)
 						// dust coordinates: units of SKY_DUST_SCALE ly (order 0
@@ -2379,8 +2539,14 @@ void StarTree::march_sky()
 				}
 				if(dns<=0)
 					continue;
-				dns*=density_scale;
+				if(!ms)
+					dns*=density_scale;
 				v[0]=(float)dns;
+				if(thick){
+					double tr=sqrt(p.x*p.x+p.z*p.z)/mR, ty=p.y/(mR*tk_h);
+					double ch=cosh(std::min(fabs(ty),30.0));
+					v[0]+=(float)(mscale*tk_a*exp(-tr/gmod.disk_scale)/(ch*ch));
+				}
 				// color as StarNode::render() gets it (packed at the end)
 				sky_pass(object,2);
 				TNnoise::lod_set=true;
@@ -2388,7 +2554,12 @@ void StarTree::march_sky()
 				Td.p=pf;
 				Td.c=WHITE;
 				Radius=p.distance(origin)/size;
-				object->set_surface(Td);
+				if(ms){ // color of the model's light
+					double mx=std::max(ms[0],std::max(ms[1],ms[2]));
+					Td.c=mx>0?Color(ms[0]/mx,ms[1]/mx,ms[2]/mx):WHITE;
+				}
+				else
+					object->set_surface(Td);
 				v[1]=(float)Td.c.red();
 				v[2]=(float)Td.c.green();
 				v[3]=(float)Td.c.blue();
@@ -2398,6 +2569,8 @@ void StarTree::march_sky()
 				// milky way light (stars use the density)
 				v[5]=g->milkyway_expr?(float)clamp(g->skyNoise(g->milkyway_expr,pf),0,1e3):v[0];
 				TNnoise::lod_set=false;
+				esum+=v[5]*dm; // (the expression's own scale: see compose_sky())
+				dsum2+=dns*dm;
 				sky_pack(sp,v);
 			}
 		}
@@ -2443,6 +2616,14 @@ void StarTree::march_sky()
 		}
 	}
 	delete [] dirs;
+	delete [] msamp;
+	// the light expression (milkyway.expr) has a scale of its own (offsets,
+	// amplitudes): light = density x this on average
+	sky_mscale=mscale*(dsum2>0 && esum>0?esum/dsum2:1);
+#ifdef DEBUG_GALAXY
+	if(sky_model)
+		cout<<"night sky: light expression scale "<<(dsum2>0?esum/dsum2:1)<<endl;
+#endif
 	TNnoise::lod_set=false;
 	// dust shape: map the expression's 5..95% range (over the galaxy's
 	// dust layer) to 0..1; the upper half becomes clouds (0..2)
@@ -2535,6 +2716,8 @@ void StarTree::march_sky()
 			sky_env[i]=v[4];
 			int k=i%SKY_NS;
 			double c=kflat[k]?gfull:kscale[k]*cloud(draw[i],klo[k],khi[k]);
+			if(sky_model) // as the model: its lanes are partly smooth (galaxy_model.h)
+				c=0.15+0.85*c;
 			v[4]=(float)(v[4]*c); // envelope * shape
 			sky_pack(sky_samples+i*SKY_NV,v);
 			if(v[4]>0){
@@ -2543,7 +2726,9 @@ void StarTree::march_sky()
 				if(v[4]>0.02) dust_pos++;
 			}
 		}
+#ifdef DEBUG_GALAXY
 		cout<<"night sky: dust expression range "<<lo<<" .. "<<hi<<" from "<<vals.size()<<" samples"<<endl;
+#endif
 	}
 	delete [] draw;
 	sky_pass(object,psave2);
@@ -2551,10 +2736,14 @@ void StarTree::march_sky()
 	Density=dsave; Radius=Rsave;
 	Theta=tsave; Phi=psave3;
 	sky_dirty=false;
+#ifdef DEBUG_GALAXY
 	if(dust_n>0)
 		cout<<"night sky: dust mean "<<dust_sum/dust_n<<" nonzero "<<100*dust_pos/dust_n<<"%"<<endl;
+#endif
 	upload_sky_volume();
+#ifdef DEBUG_GALAXY
 	cout<<"night sky: "<<evals<<" samples "<<(clock()-t0)/CLOCKS_PER_SEC<<" s"<<endl;
+#endif
 }
 
 //-------------------------------------------------------------
@@ -2705,7 +2894,14 @@ void StarTree::upload_sky_volume()
 			// light (rgb, a) gets at least SKY_LIGHT_BLUR texels: the galaxy
 			// density is often on/off, which made the white areas patchy
 			int rl=r>SKY_LIGHT_BLUR?r:SKY_LIGHT_BLUR;
+			// samples from the galaxy model are smooth already (means over
+			// the distance steps): blurring its thin disk and compact core
+			// spread their light out from behind the dust lanes
+			if(sky_model)
+				rl=r;
 			for(int pass=0;pass<6;pass++){
+				if(sky_model && f==1) // (even one texel of blur washed out the disk)
+					break;
 				bool horz=pass<3;
 				int nl=horz?SKY_H:SKY_W, len=horz?SKY_W:SKY_H;
 				int rd=r; // dust (the coarse grids are coarse in rows too)
@@ -2752,7 +2948,7 @@ void StarTree::upload_sky_volume()
 		int ns=SKY_W*SKY_H;
 		float *prev=new float[ns*4], *cur=new float[ns*4];
 		memcpy(prev,vol,ns*4*sizeof(float));
-		for(int k=0;k<SKY_NS;k++){
+		for(int k=0;k<SKY_NS && !sky_model;k++){
 			memcpy(cur,vol+k*ns*4,ns*4*sizeof(float));
 			float *next=vol+(k+1<SKY_NS?k+1:k)*ns*4;
 			for(int i=0;i<ns*4;i++)
@@ -2797,10 +2993,11 @@ void StarTree::set_sky_vars(GLSLVarMgr &vars)
 	double h=TheScene->window_height>0?TheScene->window_height:500;
 	double pix=RPD*TheScene->fov/h; // pixel angle
 	vars.newFloatVec("sky_p1",(float)(SKY_DMIN/LY),(float)sky_q,(float)sky_d0,(float)sky_gain);
-	vars.newFloatVec("sky_p2",(float)sky_taus,(float)SKY_GAMMA,(float)SKY_DETAIL,(float)SKY_DUST_DETAIL);
-	vars.newFloatVec("sky_p3",(float)pix,(float)(2*PI/SKY_W),(float)(sky_vol?1:0),0.0f);
+	vars.newFloatVec("sky_p2",(float)sky_taus,(float)sky_gamma,(float)SKY_DETAIL,(float)SKY_DUST_DETAIL);
+	vars.newFloatVec("sky_p3",(float)pix,(float)(2*PI/SKY_W),(float)(sky_vol?1:0),(float)(sky_model?1+sky_inw:0));
 	Point e=TheScene->vpoint/LY;
 	vars.newFloatVec("sky_eye",(float)e.x,(float)e.y,(float)e.z);
+	vars.newFloatVec("sky_p4",(float)sky_black,0.0f,0.0f,0.0f);
 }
 
 //-------------------------------------------------------------
@@ -2943,8 +3140,39 @@ void StarTree::compose_sky()
 	// so the core isn't washed out and an arm view isn't invisible
 	// - stretched like an astro photo (power curve) so the faint parts of
 	//   the band show without the core washing out
+	// - with samples from the galaxy model: the tone map of the volumetric
+	//   outside view (same stretch and gain for the same light), so the
+	//   galaxy is as bright seen from inside as from just outside
+	GalaxyModel gm;
+	if(sky_model)
+		volume_model(gm);
+	// - that holds where the night sky starts (sky_inw 0). Farther in it
+	//   eases to the exposure for the band's own brightest part, as before
+	//   the model: from within the bulge and the thick disk every direction
+	//   has light, which the outside exposure shows as a bright fog over
+	//   the whole sky
+	// - how much of that there is: the brightness the outside exposure
+	//   gives the darkest part of the sky (its 10% level). Nearly black:
+	//   the eye is outside the light (sky_inw 0), the outside exposure is
+	//   used; clearly lit: inside it (1)
+	double win=1;
+	if(sky_model){
+		float *Yr=new float[nray];
+		for(int i=0;i<nray;i++)
+			Yr[i]=0.3f*L[i*3]+0.5f*L[i*3+1]+0.2f*L[i*3+2];
+		std::nth_element(Yr,Yr+nray/10,Yr+nray);
+		double gout=gm.gain/pow(sky_mscale*sky_mR/LY,gm.stretch);
+		double fog=1-exp(-gout*pow((double)Yr[nray/10],gm.stretch));
+		delete [] Yr;
+		double t=clamp((fog-0.01)/0.11,0,1);
+		win=t*t*(3-2*t);
+		sky_inw=win;
+	}
+	sky_gamma=gm.stretch+(SKY_GAMMA-gm.stretch)*win;
+	if(!sky_model)
+		sky_gamma=SKY_GAMMA;
 	for(int i=0;i<nray*3;i++)
-		L[i]=(float)pow((double)L[i],SKY_GAMMA);
+		L[i]=(float)pow((double)L[i],sky_gamma);
 	float *Y=new float[nray];
 	for(int i=0;i<nray;i++)
 		Y[i]=0.3*L[i*3]+0.5*L[i*3+1]+0.2*L[i*3+2];
@@ -2954,6 +3182,18 @@ void StarTree::compose_sky()
 		yref=1;
 	// yref (the brightest part of the band) -> 50% at x=0
 	double gain=sky_band*pow(10,0.4*x*SKY_GAMMA)*0.7/yref;
+	if(sky_model){ // light here: model emission x sky_mscale x path in ly
+		double gout=gm.gain/pow(sky_mscale*sky_mR/LY,sky_gamma);
+		gain=exp(log(gout)*(1-win)+log(gain)*win);
+	}
+	// black level: the darkest part of the sky (10% level) is black, as
+	// in an astro photo. Inside the light of the bulge that removes the
+	// even glow over the whole sky; seen from outside it is ~0 anyway
+	sky_black=0;
+	if(sky_model){
+		std::nth_element(Y,Y+nray/10,Y+nray);
+		sky_black=std::min(1-exp(-gain*Y[nray/10]),0.8);
+	}
 	// GPU ray march (galaxy.frag) uses the same light model
 	sky_q=q;
 	sky_d0=d0/LY;
@@ -3032,7 +3272,10 @@ void StarTree::compose_sky()
 					st.c[1]=(float)c.green();
 					st.c[2]=(float)c.blue();
 					st.c[3]=(float)a;
-					double sz=1.5*bgpt1*(1+0.25*fgpt1*(dm>2?dm-2:0));
+					// dim stars: Star Size Far; bright stars (2+ magnitudes above
+					// the limit): Star Size Near, growing with brightness
+					double tb=clamp((dm-1)/2,0,1);
+					double sz=1.5*(bgpt1*(1-tb)+0.6*fgpt1*(1+0.3*(dm>2?dm-2:0))*tb);
 					sz*=1+0.3*fg_random*(sky_rand(h)-0.5);
 					st.pts=(float)clamp(sz,1,40);
 					st.dm=(float)dm;
@@ -3049,7 +3292,7 @@ void StarTree::compose_sky()
 		double gmin=1e9;
 		for(int i=15,n=0;i>=0;i--){
 			n+=hist[i];
-			if(n>nova_density*ncat)
+			if(n>0.01*ncat) // (1%: the Star Nurseries controls are for the outside view)
 				break;
 			gmin=i;
 		}
@@ -3106,13 +3349,17 @@ void StarTree::compose_sky()
 	delete [] E;
 	delete [] A;
 	sky_list_dirty=true;
+#ifdef DEBUG_GALAXY
 	if(getenv("VTX_SKYDUMP"))
 		dump_sky(getenv("VTX_SKYDUMP"),gain);
+#endif
+#ifdef DEBUG_GALAXY
 	cout<<"night sky: "<<ncat<<" stars (expected "<<(int)ntot<<") + "<<sky_nstars-ncat<<" in star clouds, exposure "<<x;
 	cout<<" brighter than limit by 0..6+ mag:";
 	for(int i=0;i<7;i++)
 		cout<<" "<<hist[i];
 	cout<<endl;
+#endif
 }
 
 //-------------------------------------------------------------
@@ -3201,7 +3448,9 @@ void StarTree::dump_sky(const char *path, double gain)
 		}
 		delete [] line;
 		fclose(fp);
+#ifdef DEBUG_GALAXY
 		cout<<"night sky: wrote "<<path<<endl;
+#endif
 	}
 	delete [] img;
 }
@@ -3334,7 +3583,7 @@ void StarTree::render_sky_stars()
 			glColor4fv(st.c);
 			if(GLSLMgr::TexCoordsID>=0){
 				if(st.glow) // star sprite with glow (Render tab nova size)
-					glVertexAttrib4d(GLSLMgr::TexCoordsID,0.001,0,st.pts*3*nova_size,0.5);
+					glVertexAttrib4d(GLSLMgr::TexCoordsID,0.001,0,st.pts*6,0.5);
 				else        // index<0: round dot (galaxy.frag)
 					glVertexAttrib4d(GLSLMgr::TexCoordsID,-1,0,st.pts,0.5);
 			}

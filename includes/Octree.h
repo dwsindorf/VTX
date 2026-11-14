@@ -296,6 +296,12 @@ public:
 	double sky_q;         // distance step ratio
 	double sky_d0;        // resolved star distance (ly)
 	double sky_gain;      // tone map gain
+	double sky_gamma;     // tone map stretch
+	bool   sky_model;     // samples from the galaxy model (sample_model())
+	double sky_inw;       // 0: sky mostly dark (seen from outside the light) .. 1: light in every direction
+	double sky_black;     // black level of the band (the darkest part of the sky)
+	double sky_mscale;    // model emission -> sample density
+	double sky_mR;        // model radius
 	double sky_taus;      // dust optical depth scale (per ly)
 	// GPU dust: dust.expr evaluated per pixel in galaxy.frag (SKY_DUST)
 	// - sky_env: dust layer envelope per march sample (skydust green)
@@ -365,9 +371,11 @@ public:
 	double vstars_key[12]; // model settings it was made for
 	void make_vol_stars(const GalaxyModel &g, double R);
 	void render_vol_stars();
+	double vstars_fade;   // brightness of the catalog stars (night sky near the switch: fading)
 	Point *vstars_pick;   // bright stars of the catalog (tree-local): the
 	int    vstars_npick;  // stars that can be picked in the outside view
 	bool   vol_view();    // volumetric outside view (not inside, no night sky)
+	float *sample_model(double q, double R); // model samples for the night sky
 	void draw_vol_selpt(); // selected star of the outside view
 	void set_vol_stars_vars(class GLSLVarMgr &vars);
 	static double bgscale;

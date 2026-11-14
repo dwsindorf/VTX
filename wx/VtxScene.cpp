@@ -1089,10 +1089,18 @@ void VtxScene::dragAction(){
 	case ORBITAL:
 		switch(mouse_dir){
 		case X_LEFT:
-			TheView->left();
+			// no surface below (a galaxy seen from space): move around it
+			// (turning the heading alone shows nothing there)
+			if(TheView->minr==0 && mouse_button!=RIGHT)
+				TheView->move_left();
+			else
+				TheView->left();
 			break;
 		case X_RIGHT:
-			TheView->right();
+			if(TheView->minr==0 && mouse_button!=RIGHT)
+				TheView->move_right();
+			else
+				TheView->right();
 			break;
 		case Y_DOWN:
 			if(mouse_button==RIGHT)

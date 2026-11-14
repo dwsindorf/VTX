@@ -1448,7 +1448,9 @@ void View::auto_delv() {
 			delv = zoom * vstride * ((1.0 - exp(-(radius - minr) / minr))) + minh;
 		}
 	} else
-		delv = zoom * vstride;
+		// no surface (a galaxy seen from space): at least 5% of the distance
+		// to its center per step, so a view from far out gets there
+		delv = zoom * (vstride > 0.05*radius ? vstride : 0.05*radius);
 	//cout<<" vstride:"<<vstride<<" radius:"<<radius<<" minr:"<<minr<<" minh:"<<minh<<" delv:"<<delv/MILES<<endl;
 }
 
@@ -1456,6 +1458,8 @@ void View::auto_delh()
 {
 	if(minr && autoh())
 		delh=zoom*hstride*(1.0-exp(-(radius-minr)/minr)+1000*minh)/minr;
+	else if(!minr) // no surface (a galaxy): degrees around it per step
+		delh=zoom*hstride*2.0;
 	//cout<<" hstride:"<<hstride<<" radius:"<<radius<<" minr:"<<minr<<" minh:"<<minh<<" zoom:"<<zoom<<" delh:"<<delh<<endl;
 }
 

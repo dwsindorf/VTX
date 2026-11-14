@@ -340,13 +340,13 @@ void VtxGalaxyTabs::AddStarsTab(wxWindow *panel){
 
 	NovaSizeSlider=new SliderCtrl(panel,ID_NOVA_SIZE_SLDR,"Density",LABEL2, VALUE2,SLIDER2);
 	NovaSizeSlider->setRange(0,5);
-	NovaSizeSlider->slider->SetToolTip("Density of the star forming regions along the arms\n(red nebulae and white clusters of young stars; 0: none)\nNight sky: size of the glow around nova (glowing) stars");
+	NovaSizeSlider->slider->SetToolTip("Density of the star forming regions along the arms\n(red nebulae and white clusters of young stars; 0: none)");
 
 	nova_stars->Add(NovaSizeSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	NovaDensitySlider=new SliderCtrl(panel,ID_NOVA_DENSITY_SLDR,"Nebula %",LABEL2, VALUE2,SLIDER2);
 	NovaDensitySlider->setRange(0,1,0,100);
-	NovaDensitySlider->slider->SetToolTip("Nebula %: how much of the star forming regions is red nebula\nrather than white star clusters (0: all white, 100: all red)\nNight sky: percentage of the brightest stars drawn with a glow");
+	NovaDensitySlider->slider->SetToolTip("Nebula %: how much of the star forming regions is red nebula\nrather than white star clusters (0: all white, 100: all red)");
 
 	nova_stars->Add(NovaDensitySlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 	nova_stars->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
