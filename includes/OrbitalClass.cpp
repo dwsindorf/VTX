@@ -1404,7 +1404,7 @@ Galaxy::~Galaxy()
 //-------------------------------------------------------------
 Point Galaxy::get_focus(void *obj)
 {
-    Point p=tree->point((StarNode*)obj);
+    Point p=tree->point((OctNode*)obj);
     return p;
 }
 
@@ -1546,9 +1546,8 @@ void Galaxy::adapt()
 		    TheScene->pushMatrix();
 			//TheScene->set_matrix(0);
 		    setMatrix();
-			adapt_object();
-			//volume.set_zpass();
-			//tree->adapt();
+			// (no cells to adapt: the volumetric model and the night sky
+			// don't use the octree)
 		    TheScene->popMatrix();
 		}
 	}
@@ -1848,15 +1847,11 @@ void Galaxy::render_object()
 	stars->make_current();
 	stars->scale();
 	bool sky=Render.draw_shaded() && stars->update_sky();
-	if(!sky){
-		tree->sort_nodes=true;
-		tree->sortNodes();
-	}
 
 	stars->set_render_fg(stars->inside());
 	stars->set_render_bg(true);
 	// outside the star disk: volumetric model (galaxy_vol.frag)
-	bool vol=!sky && Render.draw_shaded() && stars->vol_enabled;
+	bool vol=!sky && Render.draw_shaded();
 	if(vol && setVolumeProgram(false)){
 		stars->render_volume();
 		if(setVolumeProgram(true)) // its stars
@@ -1890,7 +1885,7 @@ void Galaxy::render_object()
 		// near the switch to the outside view: its star catalog too (the
 		// bright stars of the galaxy seen from outside), fading out farther
 		// in where the night sky has its own stars
-		if(stars->vol_enabled && stars->sky_model && stars->sky_inw<0.98){
+		if(stars->sky_model && stars->sky_inw<0.98){
 			stars->vol_eye[0]=TheScene->vpoint.x;
 			stars->vol_eye[1]=TheScene->vpoint.y;
 			stars->vol_eye[2]=TheScene->vpoint.z;
@@ -1901,8 +1896,6 @@ void Galaxy::render_object()
 			setProgram(); // (back to the night sky program: selection marker)
 		}
 	}
-	else if(!vol)
-		DensityCloud::render_object();
 	if(TheScene->focusobj==this){ // highlight selected star (tree-local)
 		if(vol && stars->vol_view() && setVolumeProgram(true))
 			stars->draw_vol_selpt(); // (with the program of its stars)
@@ -2067,6 +2060,29 @@ void Galaxy::set_vars()
 	DensityCloud::set_vars();
 	StarTree *tree_mgr=(StarTree*)tree;
 	StarTree *tree_defs=(StarTree*)defaults();
+	// settings only the removed cell sprite mode used (its star density
+	// noise and distribution, cell shape, color expression and palette):
+	// not saved any more. They are still read from old files and kept for
+	// the Nebula class, which shares DensityCloud
+	exprs.set_var("scatter",tree_mgr->dispersion,0);
+	exprs.set_var("diffusion",tree_mgr->diffusion,0);
+	exprs.set_var("radius.inner",tree_mgr->inner_radius,0);
+	exprs.set_var("noise.vertical",tree_mgr->noise_vertical,0);
+	exprs.set_var("shape.exterior",tree_mgr->shape_exterior,0);
+	exprs.set_var("shape.interior",tree_mgr->shape_interior,0);
+	exprs.set_var("shape.sharpness",tree_mgr->shape_sharpness,0);
+	exprs.set_var("shape.solidity",tree_mgr->shape_solidity,0);
+	exprs.set_var("color.mix",tree_mgr->color_mix,0);
+	exprs.set_var("color.bias",tree_mgr->color_bias,0);
+	static const char *dead[]={"noise.expr","color.expr","color.list",0};
+	for(int i=0;dead[i];i++){
+		TNvar *v=exprs.getVar((char*)dead[i]);
+		if(v)
+			v->set_show(0);
+		TerrainSym *sym=exprs.vars.inlist((char*)dead[i]); // (its symbol decides)
+		if(sym)
+			sym->set_show(0);
+	}
 	TSET("near.size",fgpt1);
 	TSET("far.size",bgpt1);
 	TSET("far.density",bg_density);
@@ -2081,7 +2097,6 @@ void Galaxy::set_vars()
 	// outside view model (always saved: an old file without it gets a type
 	// inferred from the shape settings, see get_vars())
 	exprs.set_var("galaxy.type",(double)tree_mgr->gv.type,1);
-	TSET("galaxy.volume",vol_enabled);
 	CSET("color.core",tree_mgr->gv.cbulge,tree_defs->gv.cbulge);
 	CSET("color.disk",tree_mgr->gv.cdisk,tree_defs->gv.cdisk);
 	CSET("color.arms",tree_mgr->gv.carm,tree_defs->gv.carm);
@@ -2140,7 +2155,6 @@ void Galaxy::get_vars()
 		tree_mgr->gv.type=(int)clamp(Td.s,0,StarTree::GV_TYPES-1);
 	else
 		tree_mgr->gv.type=inferType(tree_mgr);
-	TDGET("galaxy.volume",vol_enabled);
 	if(exprs.get_local("color.core",Td)) tree_mgr->gv.cbulge=Td.c;
 	if(exprs.get_local("color.disk",Td)) tree_mgr->gv.cdisk=Td.c;
 	if(exprs.get_local("color.arms",Td)) tree_mgr->gv.carm=Td.c;

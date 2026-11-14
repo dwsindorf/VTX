@@ -54,8 +54,6 @@ protected:
 	SliderCtrl *OuterRadiusSlider;
 	SliderCtrl *TwistRadiusSlider;
 	SliderCtrl *TwistAngleSlider;
-	SliderCtrl *ShapeExtSlider;
-	SliderCtrl *ShapeIntSlider;
 	SliderCtrl *CompressionSlider;
 	SliderCtrl *CtrBiasSlider;
 
@@ -67,17 +65,11 @@ protected:
 
 	// density tab controls
 
-	SliderCtrl *SaturationSlider;
 	SliderCtrl *AmplitudeSlider;
-	SliderCtrl *ScatterSlider;
 	SliderCtrl *GradientSlider;
 	SliderCtrl *CutoffSlider;
-	SliderCtrl *DiffusionSlider;
 	SliderCtrl *DensitySlider;
-	SliderCtrl *VerticalSlider;
 
-	ExprTextCtrl *NoiseExpr;
-	wxButton	 *m_default;
 
 	// stars tab controls
 
@@ -96,7 +88,6 @@ protected:
 	ExprTextCtrl *ColorExpr;
 	ExprTextCtrl *DustExpr;
 	wxStaticText *TypeLabel;
-	wxCheckBox   *VolumeCheck;
 	ExprTextCtrl *MilkyWayExpr;
 
 	wxButton *colors[NUM_COLORS];
@@ -154,19 +145,12 @@ public:
 		delete OuterRadiusSlider;
 		delete TwistRadiusSlider;
 		delete TwistAngleSlider;
-		delete ShapeExtSlider;
-		delete ShapeIntSlider;
 		delete CompressionSlider;
 		delete CtrBiasSlider;
-		delete SaturationSlider;
 		delete AmplitudeSlider;
-		delete ScatterSlider;
 		delete GradientSlider;
 		delete CutoffSlider;
-		delete DiffusionSlider;
 		delete DensitySlider;
-		delete VerticalSlider;
-		delete NoiseExpr;
 		delete NearSizeSlider;
 		delete NearMaxSlider;
 		delete FarSizeSlider;
@@ -209,19 +193,13 @@ public:
 	DEFINE_SLIDER_EVENTS(OuterRadius)
 	DEFINE_SLIDER_EVENTS(TwistRadius)
 	DEFINE_SLIDER_EVENTS(TwistAngle)
-	DEFINE_SLIDER_EVENTS(ShapeExt)
-	DEFINE_SLIDER_EVENTS(ShapeInt)
 	DEFINE_SLIDER_EVENTS(Compression)
 	DEFINE_SLIDER_EVENTS(CtrBias)
 
-	DEFINE_SLIDER_EVENTS(Saturation)
 	DEFINE_SLIDER_EVENTS(Amplitude)
-	DEFINE_SLIDER_EVENTS(Scatter)
 	DEFINE_SLIDER_EVENTS(Gradient)
 	DEFINE_SLIDER_EVENTS(Cutoff)
-	DEFINE_SLIDER_EVENTS(Diffusion)
 	DEFINE_SLIDER_EVENTS(Density)
-	DEFINE_SLIDER_EVENTS(Vertical)
 
 	DEFINE_SLIDER_RENDER_EVENTS(NearSize)
 	DEFINE_SLIDER_RENDER_EVENTS(NearMax)
@@ -276,9 +254,7 @@ public:
 	void OnLenticular(wxCommandEvent& event);
 	void OnFlocculent(wxCommandEvent& event);
 	void OnPeculiar(wxCommandEvent& event);
-	void OnVolume(wxCommandEvent& event);
 
-    void OnSetDefault(wxCommandEvent& event);
     void OnColorButton(wxCommandEvent& event);
 
     void OnChangedDensityExpr(wxCommandEvent& event);

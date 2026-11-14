@@ -155,7 +155,6 @@ EVT_TEXT_ENTER(ID_COLOR_EXPR,VtxGalaxyTabs::OnChangedColorExpr)
 EVT_TEXT_ENTER(ID_DUST_EXPR,VtxGalaxyTabs::OnChangedSkyExpr)
 EVT_TEXT_ENTER(ID_MILKYWAY_EXPR,VtxGalaxyTabs::OnChangedSkyExpr)
 
-EVT_BUTTON(ID_DEFAULT,VtxGalaxyTabs::OnSetDefault)
 
 SET_SLIDER_EVENTS(NEAR_SIZE,VtxGalaxyTabs,NearSize)
 SET_SLIDER_EVENTS(NEAR_MAX,VtxGalaxyTabs,NearMax)
@@ -176,19 +175,13 @@ SET_SLIDER_EVENTS(SKY_BAND,VtxGalaxyTabs,SkyBand)
 
 SET_SLIDER_EVENTS(DENSITY,VtxGalaxyTabs,Density)
 SET_SLIDER_EVENTS(GRADIENT,VtxGalaxyTabs,Gradient)
-SET_SLIDER_EVENTS(DIFFUSION,VtxGalaxyTabs,Diffusion)
-SET_SLIDER_EVENTS(SCATTER,VtxGalaxyTabs,Scatter)
 SET_SLIDER_EVENTS(AMPLITUDE,VtxGalaxyTabs,Amplitude)
-SET_SLIDER_EVENTS(VERTICAL,VtxGalaxyTabs,Vertical)
-SET_SLIDER_EVENTS(SATURATION,VtxGalaxyTabs,Saturation)
 SET_SLIDER_EVENTS(CUTOFF,VtxGalaxyTabs,Cutoff)
 
 SET_SLIDER_EVENTS(CENTER_RADIUS,VtxGalaxyTabs,CenterRadius)
 SET_SLIDER_EVENTS(OUTER_RADIUS,VtxGalaxyTabs,OuterRadius)
 SET_SLIDER_EVENTS(TWIST_RADIUS,VtxGalaxyTabs,TwistRadius)
 SET_SLIDER_EVENTS(TWIST_ANGLE,VtxGalaxyTabs,TwistAngle)
-SET_SLIDER_EVENTS(SHAPE_INT,VtxGalaxyTabs,ShapeInt)
-SET_SLIDER_EVENTS(SHAPE_EXT,VtxGalaxyTabs,ShapeExt)
 SET_SLIDER_EVENTS(COMPRESSION,VtxGalaxyTabs,Compression)
 SET_SLIDER_EVENTS(CTR_BIAS,VtxGalaxyTabs,CtrBias)
 
@@ -200,7 +193,6 @@ EVT_BUTTON(ID_IRREGULAR,VtxGalaxyTabs::OnIrregular)
 EVT_BUTTON(ID_LENTICULAR,VtxGalaxyTabs::OnLenticular)
 EVT_BUTTON(ID_FLOCCULENT,VtxGalaxyTabs::OnFlocculent)
 EVT_BUTTON(ID_PECULIAR,VtxGalaxyTabs::OnPeculiar)
-EVT_CHECKBOX(ID_VOLUME,VtxGalaxyTabs::OnVolume)
 
 EVT_BUTTON(ID_OVERHEAD,VtxGalaxyTabs::OnOverheadView)
 EVT_BUTTON(ID_OBLIQUE,VtxGalaxyTabs::OnObliqueView)
@@ -501,25 +493,14 @@ void VtxGalaxyTabs::AddDensityTab(wxWindow *panel){
 	//gradient->SetMinSize(wxSize(BOX_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(gradient, 0, wxALIGN_LEFT|wxALL,0);
 
-	wxBoxSizer* distribution = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Distribution"));
 
 	//hline = new wxBoxSizer(wxHORIZONTAL);
 
-	DiffusionSlider=new SliderCtrl(panel,ID_DIFFUSION_SLDR,"Diffusion",LABEL1, VALUE2,SLIDER2);
-	DiffusionSlider->setRange(0.01,4,0,1.0);
-	DiffusionSlider->setValue(1.0);
 
-	distribution->Add(DiffusionSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
-	ScatterSlider=new SliderCtrl(panel,ID_SCATTER_SLDR,"Scatter",LABEL2, VALUE2,SLIDER2);
-	ScatterSlider->setRange(0,20,0,1);
-	ScatterSlider->setValue(0.0);
-	distribution->Add(ScatterSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
-	//distribution->SetMinSize(wxSize(BOX_WIDTH,LINE_HEIGHT));
 	//density->Add(hline, 0, wxALIGN_LEFT|wxALL,0);
 
-	boxSizer->Add(distribution, 0, wxALIGN_LEFT|wxALL,0);
 
 	wxBoxSizer* random = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Noise"));
 
@@ -531,21 +512,13 @@ void VtxGalaxyTabs::AddDensityTab(wxWindow *panel){
 
 	hline->Add(AmplitudeSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
-	VerticalSlider=new SliderCtrl(panel,ID_VERTICAL_SLDR,"Vertical",LABEL2, VALUE2,SLIDER2);
-	VerticalSlider->setRange(0,1);
-	VerticalSlider->setValue(0.0);
-	hline->Add(VerticalSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	//hline->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	random->Add(hline, 0, wxALIGN_LEFT|wxALL,0);
 
 	hline = new wxBoxSizer(wxHORIZONTAL);
 
-	SaturationSlider=new SliderCtrl(panel,ID_SATURATION_SLDR,"Saturation",LABEL1, VALUE2,SLIDER2);
-	SaturationSlider->setRange(0,4,0,1.0);
-	SaturationSlider->setValue(1.0);
 
-	hline->Add(SaturationSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	CutoffSlider=new SliderCtrl(panel,ID_CUTOFF_SLDR,"Cutoff",LABEL2, VALUE2,SLIDER2);
 	CutoffSlider->setRange(-1,1);
@@ -557,13 +530,9 @@ void VtxGalaxyTabs::AddDensityTab(wxWindow *panel){
 
 	hline = new wxBoxSizer(wxHORIZONTAL);
 
-	NoiseExpr=new ExprTextCtrl(panel,ID_NOISE_EXPR,"",0,LINE_WIDTH-100);
-	hline->Add(NoiseExpr->getSizer(), 0, wxALIGN_LEFT|wxALL,3);
 
 	hline->AddSpacer(2);
 
-	m_default=new wxButton(panel,ID_DEFAULT,"Default",wxDefaultPosition,wxSize(60,25));
-	hline->Add(m_default,0,wxALIGN_LEFT|wxALL,2);
 
 	//hline->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 
@@ -605,12 +574,6 @@ void VtxGalaxyTabs::AddShapeTab(wxWindow *panel){
 	wxBoxSizer *tl=new wxBoxSizer(wxHORIZONTAL);
 	TypeLabel=new wxStaticText(panel,wxID_ANY,"Outside view: Barred Spiral",wxDefaultPosition,wxSize(220,-1));
 	tl->Add(TypeLabel,0,wxALIGN_LEFT|wxALL,3);
-	VolumeCheck=new wxCheckBox(panel,ID_VOLUME,"Volumetric");
-	VolumeCheck->SetToolTip("Outside view: ray marched galaxy model (type above, shaped by the\n"
-		"Core, Twist, Compression, Gradient, Noise and Render tab Dust/Nova\n"
-		"controls). Off: the octree cell sprites (old method; for testing).\n"
-		"Inside views always use the night sky (Sky tab)");
-	tl->Add(VolumeCheck,0,wxALIGN_LEFT|wxALL,3);
 	dflt_shapes->Add(tl,0,wxALIGN_LEFT|wxALL,0);
 	dflt_shapes->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(dflt_shapes, 0, wxALIGN_LEFT|wxALL,0);
@@ -649,21 +612,10 @@ void VtxGalaxyTabs::AddShapeTab(wxWindow *panel){
 	twist->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(twist, 0, wxALIGN_LEFT|wxALL,0);
 
-	wxBoxSizer* shape = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Surface"));
 
-	ShapeIntSlider=new SliderCtrl(panel,ID_SHAPE_INT_SLDR,"In",LABEL2, VALUE2,SLIDER2);
-	ShapeIntSlider->setRange(0,1,0,100);
-	ShapeIntSlider->setValue(0.0);
 
-	shape->Add(ShapeIntSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
-	ShapeExtSlider=new SliderCtrl(panel,ID_SHAPE_EXT_SLDR,"Out",LABEL2S, VALUE2,SLIDER2);
-	ShapeExtSlider->setRange(0.0001,0.1,0,100);
-	ShapeExtSlider->setValue(0.0);
-	shape->Add(ShapeExtSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
-	shape->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
-	boxSizer->Add(shape, 0, wxALIGN_LEFT|wxALL,0);
 
 	wxBoxSizer* compression = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Compression"));
 
@@ -883,17 +835,11 @@ void VtxGalaxyTabs::setObjAttributes()
 	tree->twist_angle=TwistAngleSlider->getValue()*RPD;
 	tree->twist_radius=TwistRadiusSlider->getValue();
 	tree->center_bias=CtrBiasSlider->getValue();
-	tree->shape_interior=ShapeIntSlider->getValue();
-	tree->shape_exterior=ShapeExtSlider->getValue();
 
 	tree->density_value=DensitySlider->getValue();
 	tree->noise_cutoff=CutoffSlider->getValue();
-	tree->dispersion=ScatterSlider->getValue();
-	tree->diffusion=DiffusionSlider->getValue();
 	tree->gradient=GradientSlider->getValue();
-	tree->noise_saturation=SaturationSlider->getValue();
 	tree->noise_amplitude=AmplitudeSlider->getValue();
-	tree->noise_vertical=VerticalSlider->getValue();
 
 	tree->bg_density=FarDensitySlider->getValue();
 	tree->bg_random=FarRandomSlider->getValue();
@@ -901,7 +847,6 @@ void VtxGalaxyTabs::setObjAttributes()
 	tree->sky_stars=SkyStarsSlider->getValue();
 	tree->sky_band=SkyBandSlider->getValue();
 
-	galaxy->setNoiseFunction((char*)NoiseExpr->GetValue().ToAscii());
 	galaxy->applyNoiseFunction();
 
 	invalidate_object();
@@ -936,28 +881,20 @@ void VtxGalaxyTabs::getObjAttributes()
 	updateSlider(EyeSkewSlider,TheScene->view_skew);
 
 	TypeLabel->SetLabel(wxString("Outside view: ")+StarTree::typeLabel(tree->gv.type));
-	VolumeCheck->SetValue(tree->vol_enabled!=0);
 	updateSlider(CenterRadiusSlider,tree->center_radius);
 	updateSlider(OuterRadiusSlider,tree->outer_radius);
 	updateSlider(TwistRadiusSlider,tree->twist_radius);
 	updateSlider(TwistAngleSlider,tree->twist_angle*DPR);
 	updateSlider(CompressionSlider,tree->compression);
 	updateSlider(CtrBiasSlider,tree->center_bias);
-	updateSlider(ShapeIntSlider,tree->shape_interior);
-	updateSlider(ShapeExtSlider,tree->shape_exterior);
 
 	updateSlider(DensitySlider,tree->density_value);
 	updateSlider(CutoffSlider,tree->noise_cutoff);
-	updateSlider(ScatterSlider,tree->dispersion);
-	updateSlider(DiffusionSlider,tree->diffusion);
 	updateSlider(GradientSlider,tree->gradient);
-	updateSlider(SaturationSlider,tree->noise_saturation);
 	updateSlider(AmplitudeSlider,tree->noise_amplitude);
-	updateSlider(VerticalSlider,tree->noise_vertical);
 
 	char buff[256];
 	galaxy->getNoiseFunction(buff);
-	NoiseExpr->SetValue(buff);
 
 	updateSlider(NearSizeSlider,tree->fgpt1);
 	updateSlider(NearMaxSlider,tree->fgfar/LY);
@@ -1059,14 +996,6 @@ void VtxGalaxyTabs::OnEdgeView(wxCommandEvent& event){
 	set_view(ORBITAL,0,0,size);
 }
 
-void VtxGalaxyTabs::OnSetDefault(wxCommandEvent& event){
-	Galaxy *galaxy=(Galaxy*)object();
-	StarTree *tree=(StarTree*)galaxy->tree;
-
-	NoiseExpr->SetValue((char*)tree->def_noise_expr);
-
-	invalidate_object();
-}
 
 void VtxGalaxyTabs::OnIrregular(wxCommandEvent& event)
 {
@@ -1245,12 +1174,6 @@ void VtxGalaxyTabs::OnPeculiar(wxCommandEvent& event)
 	tree->noise_amplitude=1.5;
 	invalidate_object();
 	getObjAttributes();
-}
-void VtxGalaxyTabs::OnVolume(wxCommandEvent& event)
-{
-	StarTree *tree=(StarTree*)object()->tree;
-	tree->vol_enabled=event.IsChecked()?1:0;
-	TheView->set_changed_render();
 }
 
 void VtxGalaxyTabs::OnChangedDensityExpr(wxCommandEvent& event){

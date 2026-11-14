@@ -109,22 +109,6 @@ public:
 };
 
 //************************************************************
-// StarNode class
-//************************************************************
-class StarNode : public DensityNode
-{
-public:
-	StarNode(uint,int,int,int);
-	void render();
-	void select();
-	Point point();
-	int stars(Point &mpt);
-	int brightest(Point &mpt);
-	int bg_star(Point &v, Point &mpt, int nstars);
-	double bg_sprite(double dns, Point &mpt, double &delta, int &nstars, bool &nova);
-};
-
-//************************************************************
 // OctTree class
 //************************************************************
 class OctTree
@@ -274,8 +258,6 @@ protected:
 	};
 
 public:
-	static double fgpt2;
-	static double bgpt2;
 	// night sky: views from inside the star disk (e.g. a system in an arm)
 	// are drawn from a star catalog and a milky way texture computed from
 	// the galaxy density around the eye (see update_sky()) instead of the
@@ -320,7 +302,6 @@ public:
 	void set_sky_vars(class GLSLVarMgr &vars);
 	unsigned int sky_dlist; // star display list
 	Point  sky_eye;       // eye position of the last march
-	double eye_sdist;     // eye distance inside the (noisy) disk surface, set in scale()
 	enum { SKY_NPARAMS=12 };
 	double sky_params[SKY_NPARAMS]; // settings used in the last compose
 	bool   sky_dirty;     // galaxy changed: march again
@@ -360,10 +341,8 @@ public:
 		GalaxyModel();
 	};
 	GalaxyModel gv;       // model settings not taken from the shape controls
-	int    vol_enabled;   // outside view: volumetric model (else cell sprites)
 	void volume_model(GalaxyModel &g); // gv + type defaults + shape controls
 	void set_volume_vars(class GLSLVarMgr &vars);
-	double adapt_scale();
 	void render_volume();
 	double vol_eye[3];    // eye of the last render_volume() (galaxy coordinates)
 	unsigned int vstars_list; // star catalog of the outside view (display list)
@@ -378,12 +357,8 @@ public:
 	float *sample_model(double q, double R); // model samples for the night sky
 	void draw_vol_selpt(); // selected star of the outside view
 	void set_vol_stars_vars(class GLSLVarMgr &vars);
-	static double bgscale;
-	static double fgscale;
 
 	StarTree(double l);
-	int    fgpts;
-	int    bgpts;
 	double bgpt1;
 	double fgpt1;
 	double fgfar;
@@ -398,11 +373,9 @@ public:
 	void set_render_bg(int i) { BIT_SET(flags,RENDER_BG,i);}
 	int render_fg()				{ return (flags & RENDER_FG)?1:0;}
 	int render_bg()				{ return (flags & RENDER_BG)?1:0;}
-	OctNode *build(uint,int,int,int);
 	void scale();
     int scale(double &zn, double &zf);
 	void make_current();
-	void render();
 	void select();
 	double test_surface(Point &p);
 	int inside()				{ return vtype==INSIDE;} // set in scale()

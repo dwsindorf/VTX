@@ -42,28 +42,6 @@ static 	TerrainData Td;
 
 extern const char *vstg[];
 
-static void star_info(StarTree *tree)
-{
-   if(!tree->nodes)
-       return;
-   Point p=tree->origin/LY;
-   double stars_per_cell=tree->fgpts+tree->bgpts;
-   stars_per_cell=tree->nodes?stars_per_cell/tree->nodes:0;
-
-   TheScene->draw_string(DATA_COLOR,"%-4.0f %-4.0f %-4.0f %-3s %-6.3f %-7.1f %-5.1f %-5.1f %-4.1f %-3.1f",
-		p.x/1000.0,
-		p.y/1000.0,
-		p.z/1000.0,
-		vstg[tree->vtype],
-		fabs(tree->z1),
-   		tree->nodes/1000.0,
-   		tree->fgpts/1000.0,
-    	tree->bgpts/1000.0,
-     	stars_per_cell,
-    	tree->resolution_scale
- 		);
-}
-
 static void init_star_specs()
 {
 	if(!Render.display(OCTINFO))
@@ -1071,381 +1049,9 @@ double DensityTree::test_surface(Point &p)
 }
 
 //************************************************************
-// StarNode class
-//************************************************************
-//-------------------------------------------------------------
-// OctNode::OctNode()	constructor
-//-------------------------------------------------------------
-StarNode::StarNode(uint l, int x, int y, int z) : DensityNode(l,x,y,z)
-{
-}
-
-//-------------------------------------------------------------
-// StarNode::select()	select nodes
-//-------------------------------------------------------------
-int StarNode::stars(Point &mpt)
-{
-	double dns=density()*octree->density_scale;
-	int nmax=octree->vtype==OUTSIDE?200:1000;
-    double s=cellsize()*octree->nscale;
-	//double rf=nmax;//rampstep(0.25,2.0,ext,100,nmax);
-	double sf=nmax*octree->density()*dns*sqrt(s);
-	int nstars=(int)sf;
-//	double rem=sf-nstars;
-//	if(rem>0){
-//		double r=RAND(2)+0.5;
-//		if(rem>r)
-//			nstars++;
-//	}
-	return nstars;
-}
-
-//-------------------------------------------------------------
-// StarNode::point()	select nodes
-//-------------------------------------------------------------
-Point StarNode::point()
-{
-    Point max;
-    brightest(max);
-    return max;
-}
-
-//-------------------------------------------------------------
-// StarNode::select()	select nodes
-//-------------------------------------------------------------
-void StarNode::select()
-{
-	if(!isActive())
-		return;
-	double dns=density()*octree->density_scale;
-	if(dns<=0)
-		return;
-	Point vmax;
-	if(brightest(vmax)){
-		int id=Raster.set_id();
-		Raster.set_data((MapNode*)this);
-		glLoadName(id);
-		glBegin(GL_POINTS);
-		glVertex3dv((double*)(&vmax));
-		glEnd();
-	}
-}
-
-//-------------------------------------------------------------
-// StarNode::brightest()	select nodes
-//-------------------------------------------------------------
-int StarNode::brightest(Point &vmax)
-{
-	if(!isActive())
-		return 0;
-
-	int i;
-	int seed=lastn;
-	lastn=0;
-	Point v=randomize();
-	Point mpt=v*octree->gscale;
-	StarTree *galaxy=(StarTree*)octree;
-
-	int nstars=stars(mpt);
-
-	// beyond fgfar no foreground stars are drawn, only background sprites.
-	// Pick this cell only if render() draws star sprites for it (not dust
-	// or cloud sprites), at the position of its first drawn star. This is
-	// what makes stars selectable from outside the galaxy.
-	double d=mpt.distance(TheScene->vpoint);
-	if(d>galaxy->fgfar){
-		int found=bg_star(vmax,mpt,nstars);
-		lastn=seed;
-	    return found;
-	}
-	if(nstars<1){ // empty cell: nothing to pick (vmax would be unset)
-		lastn=seed;
-		return 0;
-	}
-
-	int j=2;
-	double ptmax=0;
-	double delta=octree->dispersion*size();
-	for(i=0;i<nstars;i++){
- 		v.x=mpt.x+delta*RAND(j++);
-		v.y=mpt.y+delta*RAND(j++);
-		v.z=mpt.z+delta*RAND(j++);
-
-  		//double r=(RAND(j++)+0.8);
-		double r=2.5*galaxy->fg_random*RAND(j++)+0.1;
-		r=r*r;
-
-		double d=v.distance(TheScene->vpoint);
-		double s=r*rampstep(0,galaxy->fgfar,d,1,0);
-		double pts=galaxy->fgscale*rampstep(1,0,s*s,galaxy->fgpt1,galaxy->fgpt2);
-		RAND(j++);
-		RAND(j++);
-		if(pts>ptmax){
-			ptmax=pts;
-		    vmax=v;
-		}
-	}
-	lastn=seed;
-    return 1;
-}
-
-//-------------------------------------------------------------
-// StarNode::bg_star() background (d>fgfar) star for selection
-// - must be called right after randomize() (uses the same lastn)
-// - mirrors the sprite choice in StarNode::render(); keep them in sync
-// - galaxy.frag uses sprite cell floor(indx/4) on the diagonal, so
-//   indx<4 draws the star sprite and indx>=4 draws cloud/dust sprites
-// - returns 0 if the cell draws no star sprites, else 1 with v set to
-//   the first background star render() draws for the cell
-//-------------------------------------------------------------
-int StarNode::bg_star(Point &v, Point &mpt, int nstars)
-{
-	StarTree *galaxy=(StarTree*)octree;
-	if(!galaxy->render_bg() || galaxy->bgpt1<=0)
-		return 0;
-	double dns=density()*octree->density_scale;
-	if(dns<=0)
-		return 0;
-	double delta;
-	bool nova;
-	double indx=bg_sprite(dns,mpt,delta,nstars,nova);
-	if(indx>=4 || galaxy->bg_density*nstars<1)
-		return 0;
-
-	int j=2; // render()'s star loop starts at RAND(2)
-	v.x=mpt.x+delta*RAND(j++);
-	v.y=mpt.y+delta*RAND(j++);
-	v.z=mpt.z+delta*RAND(j++);
-	return 1;
-}
-
-//-------------------------------------------------------------
-// StarNode::bg_sprite() background sprite choice for a cell
-// - must be called right after randomize() (uses the same lastn)
-// - mirrors the sprite choice in StarNode::render(); keep them in sync
-// - returns the sprite index (galaxy.frag: <4 star, >=4 cloud/dust) and
-//   sets the star spread (delta), star count and whether the cell is a
-//   nova/dust/cluster cell (render() gives those alpha 1)
-//-------------------------------------------------------------
-double StarNode::bg_sprite(double dns, Point &mpt, double &delta, int &nstars, bool &nova)
-{
-	StarTree *galaxy=(StarTree*)octree;
-	double rvals[8];
-	for (int j=0;j<8;j++)
-		rvals[j]=0.5+RAND(j);
-
-	// render() reads Radius after set_surface(), which sets it to the
-	// spherical radius of the noise point (v*nscale)
-	Point np=(mpt/octree->gscale)*octree->nscale;
-	double rad=np.length();
-
-	delta=octree->dispersion*size();
-	double indx;
-	double sf=rvals[0]-0.5;
-	double nd=0.5*galaxy->nova_density;
-	nova=nd>0 && sf+nd>0.5;
-	if(nova){ // novas and dust
-		sf*=pow(dns,2)*(0.5+sqrt(rad));
-		nstars=1+2*rvals[1];
-		if(sf>0.4){
-			double g=0.5+galaxy->bg_random*(rvals[5]-0.5);
-			g*=(0.2+rad*rad);
-			if(g>0.4 && sf <0.7){ // dust sprite
-				indx=floor(2+rvals[3]*14);
-				delta*=4;
-			}
-			else{ // star cluster
-				indx=0;
-				delta*=2;
-			}
-		}
-		else // single star
-			indx=1;
-	}
-	else // background sprites
-		indx=rvals[2]>0.5?4:3;
-	return indx;
-}
-
-//-------------------------------------------------------------
-// StarNode::render()	render nodes
-//-------------------------------------------------------------
-void StarNode::render()
-{
-	if(!isActive())
-		return;
-	double r,delta,s,pts,alpha;
-	int i,j=2;
-
-	double dns=density()*octree->density_scale;
-	if(dns<=0)
-		return;
-	StarTree *galaxy=(StarTree*)octree;
-	int seed=lastn;
-
-	Point v=randomize();
-	Point mpt=v*octree->gscale;
-	double d=mpt.distance(TheScene->vpoint);
-
-	int nstars=stars(mpt);
-	Radius=mpt.distance(galaxy->origin)/galaxy->size;
-	double indx=0;
-
-    // render bg stars
-	if(galaxy->render_bg() && d > galaxy->fgfar && galaxy->bgpt1>0){
-#define NRANDS 8
-		double rvals[NRANDS];
-		for (int j=0;j<NRANDS;j++)
-			rvals[j]=0.5+RAND(j);
-		Color c=WHITE;
-		Density=Td.density=dns;
-		Td.p=v*octree->nscale;
-		Td.c=c;
-		octree->object->set_surface(Td);
-
-		c=Td.c;
-		delta=octree->dispersion*size();
-	    s=0.5*galaxy->bgpt1;
-		pts=galaxy->bgscale*s*galaxy->ptscale;
-		alpha=rampstep(0,galaxy->diffusion,dns,0,1);
-		double mix=galaxy->inside()?0.5:1.0;
-		alpha*=mix*galaxy->color_mix;
-
-		double sf=rvals[0]-0.5; // -0.5 .. 0.5
-		double nd=0.5*galaxy->nova_density;
-		double f=sf+nd;
-	    double r=rvals[1];   // 0 .. 1
-		double a=0.5*(rvals[2]);
-		double s=rvals[3]; // random sprite
-		double y=rvals[4]; // random reflection
-	    double g=0.5+galaxy->bg_random*(rvals[5]-0.5); // random
-	    double h=galaxy->fg_random*(rvals[6]-0.5);
-
-		if(nd>0 && f>0.5){ // novas and dust	lastn=seed;
-
-			pts*=galaxy->nova_size*(1+2*h);
-			//alpha+=0.5;
-			sf*=pow(dns,2)*(0.5+sqrt(Radius));
-			nstars=1;
-			alpha=1;
-			nstars=1+2*r;
-			nstars=nstars<1?1:nstars;
-
-			if(sf>0.4){
-			    g*=(0.2+Radius*Radius);
-			    if(g>0.4 && sf <0.7){ // dust sprite
-			    	indx=floor(2+s*14);
-					c=c.mix(Color(1,0.4,0),0.1+0.5*g);
-					c=c.darken(0.3+r);
-					pts*=4;
-					//nstars=8;
-			    	delta*=4;
-			    }
-			    else{ // star clusters
-					//nstars=1+2*r;
-			    	delta*=2;
-				    int cindx=(int)(r*ncolors);
-				    cindx=(int)clamp(cindx,0,ncolors-1);
-				    c=star_colors[cindx];
-					indx=0;
-					c=c.lighten(0.7);
-				}
-			}
-			else{ // single star
-			    int cindx=(int)(r*ncolors);
-			    cindx=(int)clamp(cindx,0,ncolors-1);
-			    Color t=star_colors[cindx];
-			    c=c.mix(t,0.5);
-				c=c.lighten(0.5);
-				indx=1;
-				a=y=0;
-			}
-		    //pts=pts<1?1:pts;
-
-			indx+=0.001;  // reduces sprite assignment jitter in shader
-			glVertexAttrib4d(GLSLMgr::TexCoordsID, indx, a, pts, y);
-
-		}
-		else{ // backgound sprites
-		    double f=rvals[2]; // random sprite
-		    //pts=pts<1?1:pts;
-		    indx=f>0.5?4:3;
-		    indx+=0.001;
-			glVertexAttrib4d(GLSLMgr::TexCoordsID, indx, a, pts, y);
-		}
-
-		// render background stars
-		glColor4d(c.red(),c.green(),c.blue(),alpha*c.alpha());
-
-		galaxy->bgpts+=nstars;
-		double bg_delta=delta;
-		glBegin(GL_POINTS);
-		for(i=0;i<galaxy->bg_density*nstars;i++){
-			v.x=mpt.x+bg_delta*RAND(j++);
-			v.y=mpt.y+bg_delta*RAND(j++);
-			v.z=mpt.z+bg_delta*RAND(j++);
-			glVertex3dv((double*)(&v));
-		}
-		glEnd();
-	}
-	// render fg stars
-	//	if(galaxy->render_fg()&& galaxy->fgpt1>0){
-	if(galaxy->render_fg() && d<galaxy->fgfar && galaxy->fgpt1>0){
-		lastn=0;
-		v=randomize();
-		j=2;
-		delta=octree->dispersion*size();
-		//nstars=nstars<1?1:nstars;
-		galaxy->fgpts+=nstars;
-		for(i=0;i<nstars;i++){
-
-			// calculate position
-
- 			v.x=mpt.x+delta*RAND(j++);
-			v.y=mpt.y+delta*RAND(j++);
-			v.z=mpt.z+delta*RAND(j++);
-
-			// calculate random star size
-
-			r=2.5*galaxy->fg_random*RAND(j++)+0.1;
-			r=r*r;
-
-			// calculate point size
-
-			d=v.distance(TheScene->vpoint);
-			s=rampstep(LY,galaxy->fgfar,d,1,0);
-		    pts=galaxy->fgscale*rampstep(1,0,s*s,galaxy->fgpt1*r,galaxy->fgpt2);
-
-			// calculate color
-
-		    r=RAND(j++)+0.5;
-		    r=r*r;
-		    int cindx=(int)(r*ncolors);
-		    cindx=(int)clamp(cindx,0,ncolors-1);
-
-		    Color c=star_colors[cindx];
-		    r=RAND(j++)+0.75;
-		    c=c.lighten(r);
-			alpha=3*galaxy->color_mix*rampstep(0,galaxy->fgfar,d,1,0.1);
-			glVertexAttrib4d(GLSLMgr::TexCoordsID, 0, 0, pts, 0);
-
-		    glColor4d(c.red(),c.green(),c.blue(),alpha);
-			glBegin(GL_POINTS);
-			glVertex3dv((double*)(&v));
-			glEnd();
-		}
-	}
-	lastn=seed;
-}
-
-//************************************************************
 // StarTree class
 //************************************************************
 
-double StarTree::fgpt2=0.125;
-double StarTree::bgpt2=0.25;
-double StarTree::bgscale=1.0;
-double StarTree::fgscale=1.0;
 //-------------------------------------------------------------
 // StarTree::StarTree()	constructor
 //-------------------------------------------------------------
@@ -1514,8 +1120,6 @@ StarTree::StarTree(double s) : DensityTree(s,LY)
 	sky_active=false;
 	sky_list_dirty=true;
 	sky_pick_min=0;
-	eye_sdist=-1e30;
-	vol_enabled=1;
 	vstars_list=0;
 	vstars_n=0;
 	vstars_pick=0;
@@ -1553,18 +1157,6 @@ static bool invert4(const double m[16], double inv[16]);
 //-------------------------------------------------------------
 // StarTree::set_volume_vars() galaxy_vol.frag uniforms
 //-------------------------------------------------------------
-//-------------------------------------------------------------
-// StarTree::adapt_scale() coarser cells when the volumetric model draws
-// the outside view: the cells are then only used for picking star
-// systems (building them all took up to 20 s for irregular galaxies)
-//-------------------------------------------------------------
-double StarTree::adapt_scale()
-{
-	if(vol_enabled && !inside() && !sky_active)
-		return 4;
-	return 1;
-}
-
 const char *StarTree::typeLabel(int t)
 {
 	static const char *names[GV_TYPES]={"Elliptical","Spiral","Barred Spiral","Flocculent",
@@ -1853,36 +1445,6 @@ void StarTree::scale()
 		rnoise=pnoise=0;
 		vtype=sdist>=0?INSIDE:OUTSIDE;
 	}
-	eye_sdist=sdist;
-
-   // adjust Point size to screen size
-    GLfloat sizes[2];
-	GLfloat step;
-
-	glGetFloatv(GL_POINT_SIZE_RANGE,sizes);
-	glGetFloatv(GL_POINT_SIZE_GRANULARITY,&step);
-
-    //ptscale=sqrt(TheScene->wscale/2000);
-    //ptscale=1;
-
-	bgpt2=0.25*bgpt1;
-
-    z1=-sdist/size;
-	//resolution_scale=rampstep(0,-0.25*size,sdist,1,20);
-	double rf=rampstep(0,-0.5*size,sdist,0,2);
-	resolution_scale=1+20*(1-exp(-rf));
-
-	//double maxpt=pow(TheScene->cellsize*object->resolution()*TheScene->resolution,0.2);
-
-	ptscale=rampstep(0,-0.2*size,sdist,1.5,10);
-	bgscale=1.0;
-	fgscale=Render.startex()?10.0:1.0;
-	bgscale=1.0;
-	if(Render.draw_shaded())
-		bgscale=Render.startex()?1.0:0.5;
-	else
-		bgscale=Render.startex()?2.0:1.0;
-	//ptscale*=Render.startex()?8.0:1.0;
 	lastn=0;
 }
 
@@ -1921,7 +1483,7 @@ void StarTree::draw_selpt()
 //-------------------------------------------------------------
 bool StarTree::vol_view()
 {
-	return vol_enabled && !inside() && !sky_active;
+	return !sky_active;
 }
 
 //-------------------------------------------------------------
@@ -1945,17 +1507,6 @@ void StarTree::draw_vol_selpt()
 	glVertex3dv((double*)(&selpt));
 	glEnd();
 	glPopAttrib();
-}
-
-//-------------------------------------------------------------
-// StarTree::render() render grid
-//-------------------------------------------------------------
-void StarTree::render()
-{
-	fgpts=bgpts=0;
-	DensityTree::render();
-	if(Render.display(OCTINFO))
-	    star_info(this);
 }
 
 //-------------------------------------------------------------
@@ -1992,7 +1543,7 @@ void StarTree::select()
 			glEnd();
 		}
 	}
-	else if(vol_view()){
+	else{
 		// volumetric outside view: only the bright stars of the catalog
 		// can be picked (see point())
 		for(int i=0;i<vstars_npick;i++){
@@ -2004,8 +1555,6 @@ void StarTree::select()
 			glEnd();
 		}
 	}
-	else
-		visit(&OctNode::select);
     glEnable(GL_DEPTH_TEST);
 	glPointSize(1.0f);
 	glPopAttrib();
@@ -2054,6 +1603,10 @@ void StarTree::select()
 #define SKY_FOOT 1.5        // noise footprint (ray spacings) for anti-aliasing
 #define SKY_MAXLIST 500000 // catalog + star clouds
 #define SKY_CLOUDS 25000   // star cloud stars along the band (Render "Far" density 1)
+#define SKY_MSCALE 0.05   // galaxy model emission -> star density
+#define SKY_RIM   1.1      // night sky inside this radius (x disk radius) in the plane
+#define SKY_ABOVE 0.25     // and this far above/below it (x galaxy radius)
+#define SKY_BALL  0.8      // ellipticals, clusters, irregulars: radius (x galaxy radius)
 #define SKY_MARGIN 0.05    // night sky up to this far (fraction of size) outside the disk
 static const double sky_alpha=0.5; // N(brighter than m) ~ 10^(sky_alpha*m)
 
@@ -2264,30 +1817,30 @@ bool StarTree::update_sky()
 	//   the star layer of the disk (a few scale heights). Above, below and
 	//   beyond the rim the volumetric view is used right up to it: it is
 	//   the same picture as from farther out, so the approach is seamless
-	bool disk_test=false;
-	// (not used: systems of existing files are up to ~0.1 radius off the
-	// plane, well outside the thin disk of the model: they lost their sky)
-	const bool thin_disk_switch=false;
-	if(vol_enabled && thin_disk_switch){
+	// where the night sky starts: a flat ellipsoid around the disk of the
+	// model (a sphere for ellipticals, clusters and irregulars). Wide
+	// enough for systems well off the plane, and for the margin outside
+	// the disk where the view is exposed like the outside view
+	{
 		GalaxyModel g;
 		volume_model(g);
-		if(g.type!=GV_ELLIPTICAL && g.type!=GV_GLOBULAR && g.type!=GV_IRREGULAR){
-			disk_test=true;
-			double R=rmax>0?rmax:0.5*outer_radius*size;
-			Point e=TheScene->vpoint;
-			double r=sqrt(e.x*e.x+e.z*e.z)/R, y=fabs(e.y)/R;
-			double k=was?1.3:1.0;
-			if(!keep && (r>1.05*g.disk_outer*k || y>3.0*g.disk_height*k))
-				return false;
-		}
+		double R=rmax>0?rmax:0.5*outer_radius*size;
+		Point e=TheScene->vpoint;
+		double r=sqrt(e.x*e.x+e.z*e.z)/R, y=fabs(e.y)/R;
+		double k=was?1.15:1.0;
+		bool disk=g.type!=GV_ELLIPTICAL && g.type!=GV_GLOBULAR && g.type!=GV_IRREGULAR;
+		double a=disk?SKY_RIM*g.disk_outer:SKY_BALL, b=disk?SKY_ABOVE:SKY_BALL;
+		a*=k; b*=k;
+		if(!keep && r*r/(a*a)+y*y/(b*b)>1)
+			return false;
 	}
-	if(!disk_test && !keep && eye_sdist<-SKY_MARGIN*size*(was?1.5:1.0))
-		return false;
 	bool changed=false;
 	if(sky_dirty || !sky_samples || moved>2*LY){
 		march_sky();
 		changed=true;
 	}
+	if(!sky_model) // the model couldn't be sampled: the outside view
+		return false;
 	// sky tab and the render tab controls used by the night sky
 	double p[SKY_NPARAMS]={sky_exposure,sky_stars,sky_band,fgpt1,bgpt1,fgfar,
 		bg_density,bg_random,nova_density,nova_size,color_mix,fg_random};
@@ -2365,7 +1918,7 @@ float *StarTree::sample_model(double q, double R)
 		}
 	}
 	else
-		cout<<"night sky: can't sample the galaxy model (using the cell density)"<<endl;
+		cout<<"night sky: can't sample the galaxy model (no night sky)"<<endl;
 	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,fbo0);
 	glDeleteFramebuffersEXT(1,&fbo);
 	glDeleteTextures(1,&tex);
@@ -2419,47 +1972,25 @@ void StarTree::march_sky()
 	}
 	// structure from the galaxy model of the volumetric outside view, so
 	// the inside and outside views show the same galaxy: stars and light
-	// from its emission, the dust layer from its dust lanes. The amount of
-	// light is scaled to that of the cell density (as before the model),
-	// so the exposure settings keep their meaning
+	// from its emission, the dust layer from its dust lanes
 	float *msamp=0;
 	double mscale=1;
 	double esum=0,dsum2=0;
 	double mR=rmax>0?rmax:0.5*outer_radius*size;
-	if(vol_enabled)
-		msamp=sample_model(q,mR);
-	if(msamp){
-		double so=0,sm=0;
-		double dd=SKY_DMIN;
-		sky_pass(object,1);
-		for(int k=0;k<SKY_NS;k++,dd*=q){
-			double dm=dd*sqrt(q);
-			for(int j=4;j<SKY_H;j+=8){
-				for(int i=8;i<SKY_W;i+=16){
-					int ray=j*SKY_W+i;
-					if(k>=sky_nsteps[ray])
-						continue;
-					Point pf=(sky_eye+dirs[ray]*dm)/size;
-					int sl;
-					double dns=point_density(pf,0,sl);
-					if(dns>0)
-						so+=dns*density_scale*dm;
-					const float *ms=msamp+((size_t)k*nray+ray)*4;
-					sm+=std::max(ms[0],std::max(ms[1],ms[2]))*dm;
-				}
-			}
-		}
-		if(sm>0 && so>0)
-			mscale=so/sm;
-		else{
-			delete [] msamp;
-			msamp=0;
-		}
-#ifdef DEBUG_GALAXY
-		cout<<"night sky: galaxy model samples, light scale "<<mscale<<endl;
-#endif
-	}
+	msamp=sample_model(q,mR);
+	// model emission -> the density the star counts are made from
+	mscale=SKY_MSCALE;
 	sky_model=msamp!=0;
+	if(!msamp){ // (reported by sample_model(): no night sky, see update_sky())
+		delete [] dirs;
+		delete [] draw;
+		sky_pass(object,psave2);
+		rnoise=rsave; pnoise=psave;
+		Density=dsave; Radius=Rsave;
+		Theta=tsave; Phi=psave3;
+		sky_dirty=false;
+		return;
+	}
 	sky_mscale=mscale;
 	sky_mR=mR;
 	double mdust=mR/LY*SKY_TAU*std::max(bg_random,1e-6); // model dust -> night sky dust
@@ -2468,7 +1999,7 @@ void StarTree::march_sky()
 	// plane. Stars only: as light it would be a glow over the whole sky
 	GalaxyModel gmod;
 	volume_model(gmod);
-	bool thick=msamp && gmod.type!=GV_ELLIPTICAL && gmod.type!=GV_GLOBULAR && gmod.type!=GV_IRREGULAR;
+	bool thick=gmod.type!=GV_ELLIPTICAL && gmod.type!=GV_GLOBULAR && gmod.type!=GV_IRREGULAR;
 	double tk_h=6*gmod.disk_height, tk_a=0.6*gmod.disk_bright/(2*tk_h);
 	// near samples don't need the full angular resolution (the galaxy
 	// structure there spans many degrees): they are evaluated on a grid
@@ -2498,26 +2029,15 @@ void StarTree::march_sky()
 					continue;
 				Point p=sky_eye+dirs[ray]*dm;
 				Point pf=p/size;
-				int sl;
-				sky_pass(object,1);
-				const float *ms=msamp?msamp+((size_t)k*nray+ray)*4:0;
+				const float *ms=msamp+((size_t)k*nray+ray)*4;
 				// (the brightest channel: light x color is then the model's emission)
-				double dns=ms?std::max(ms[0],std::max(ms[1],ms[2]))*mscale:point_density(pf,0,sl);
+				double dns=std::max(ms[0],std::max(ms[1],ms[2]))*mscale;
 				evals++;
-				// dust layer: around the noise-free disk mid plane (smooth,
-				// thinner than the stars); the expression gives its shape.
-				// Not tied to the (patchy, on/off) star density, so dark
-				// clouds don't just copy the star pattern
+				// dust layer: the dust lanes of the model; the dust expression
+				// gives the shape of the clouds in them
 				Galaxy *g=(Galaxy*)object;
 				{
-					double rs=rnoise, ps=pnoise;
-					rnoise=pnoise=0;
-					Point gp=pf*size;
-					double ds=ms?0:test_surface(gp);
-					rnoise=rs; pnoise=ps;
-					double env=clamp(0.5+ds/(SKY_DUST_LAYER*size),0,1);
-					if(ms) // the dust lanes of the model
-						env=clamp(ms[3]/mdust,0,7.9);
+					double env=clamp(ms[3]/mdust,0,7.9);
 					if(env>1e-3){
 						// evaluated like the other sky expressions (color pass:
 						// in the density pass noise didn't vary)
@@ -2539,31 +2059,24 @@ void StarTree::march_sky()
 				}
 				if(dns<=0)
 					continue;
-				if(!ms)
-					dns*=density_scale;
 				v[0]=(float)dns;
 				if(thick){
 					double tr=sqrt(p.x*p.x+p.z*p.z)/mR, ty=p.y/(mR*tk_h);
 					double ch=cosh(std::min(fabs(ty),30.0));
 					v[0]+=(float)(mscale*tk_a*exp(-tr/gmod.disk_scale)/(ch*ch));
 				}
-				// color as StarNode::render() gets it (packed at the end)
+				// color of the model's light; DENSITY, RADIUS for the light
+				// expression below
 				sky_pass(object,2);
-				TNnoise::lod_set=true;
 				Density=Td.density=dns;
 				Td.p=pf;
-				Td.c=WHITE;
 				Radius=p.distance(origin)/size;
-				if(ms){ // color of the model's light
+				{
 					double mx=std::max(ms[0],std::max(ms[1],ms[2]));
-					Td.c=mx>0?Color(ms[0]/mx,ms[1]/mx,ms[2]/mx):WHITE;
+					v[1]=(float)(mx>0?ms[0]/mx:1);
+					v[2]=(float)(mx>0?ms[1]/mx:1);
+					v[3]=(float)(mx>0?ms[2]/mx:1);
 				}
-				else
-					object->set_surface(Td);
-				v[1]=(float)Td.c.red();
-				v[2]=(float)Td.c.green();
-				v[3]=(float)Td.c.blue();
-				TNnoise::lod_set=false;
 				// milky way expression, anti-aliased like the color
 				TNnoise::lod_set=true;
 				// milky way light (stars use the density)
@@ -3595,8 +3108,6 @@ void StarTree::render_sky_stars()
 	}
 	glCallList(sky_dlist);
 	glEnable(GL_DEPTH_TEST);
-	fgpts=0;
-	bgpts=sky_nstars;
 }
 
 //-------------------------------------------------------------
@@ -3616,16 +3127,6 @@ Point StarTree::point(OctNode *n)
 		return selpt;
 	}
 	return OctTree::point(n);
-}
-
-//-------------------------------------------------------------
-// DensityTree::build() virtual node builder function
-//-------------------------------------------------------------
-OctNode *StarTree::build(uint l, int lx, int ly, int lz)
-{
-	DensityNode *node=new StarNode(l,lx,ly,lz);
-	init_node(node);
-	return node;
 }
 
 //-------------------------------------------------------------

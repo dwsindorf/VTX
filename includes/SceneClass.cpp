@@ -2762,6 +2762,13 @@ void Scene::render()
 					path[MAXSTR-1]=0;
 					printf("snapshot %s\n",path);
 					writeJpegFile(path,95);
+					// VTX_SNAPSHOT_SAVE=<file.spx>: also save the scene (save tests)
+					if(getenv("VTX_SNAPSHOT_SAVE")){
+						char spath[MAXSTR];
+						strncpy(spath,getenv("VTX_SNAPSHOT_SAVE"),MAXSTR-1);
+						spath[MAXSTR-1]=0;
+						save(spath);
+					}
 					fflush(stdout);
 					exit(0);
 				}
