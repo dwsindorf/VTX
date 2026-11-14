@@ -2741,6 +2741,32 @@ void Scene::render()
 
 		if(movie_mode() && jsave())
 			save_frame();
+		// debug: VTX_SNAPSHOT=<file.jpg> saves the frame once the scene has
+		// settled (VTX_SNAPSHOT_FRAMES frames, default 30) and exits
+		{
+			static const char *snap=getenv("VTX_SNAPSHOT");
+			static int snap_frames=0;
+			if(snap && snap[0]){
+				const char *nf=getenv("VTX_SNAPSHOT_FRAMES");
+				int n=nf?atoi(nf):30;
+				// VTX_SNAPSHOT_CLICK=x,y: select at that window point first
+				const char *click=getenv("VTX_SNAPSHOT_CLICK");
+				int cxp,cyp;
+				if(click && snap_frames==1 && sscanf(click,"%d,%d",&cxp,&cyp)==2){
+					select(cxp,cyp);
+					set_moved();
+				}
+				if(++snap_frames==n){
+					char path[MAXSTR];
+					strncpy(path,snap,MAXSTR-1);
+					path[MAXSTR-1]=0;
+					printf("snapshot %s\n",path);
+					writeJpegFile(path,95);
+					fflush(stdout);
+					exit(0);
+				}
+			}
+		}
 
 		setMatrixMode(GL_PROJECTION);
         loadIdentity();

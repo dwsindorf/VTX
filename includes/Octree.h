@@ -192,6 +192,7 @@ public:
 	virtual void init();
 	virtual void render();
 	virtual void adapt();
+	virtual double adapt_scale()	{ return 1;} // > 1: coarser cells
 	virtual void select();
 	virtual void rebuild();
 	virtual int test_clipped(Point &p);
@@ -321,7 +322,8 @@ public:
 	bool   sky_list_dirty; // recompile the star display list
 	double sky_pick_min;  // faintest pickable star (dm)
 
-	void sky_invalidate()	{ sky_dirty=true;}
+	void sky_invalidate()	{ sky_dirty=true; sky_dtab_ok=false;}
+	void ensure_dust_table();
 	bool update_sky();
 	void march_sky();
 	void compose_sky();
@@ -330,6 +332,44 @@ public:
 	void dump_sky(const char *path, double gain);
 	unsigned char *sky_pix; // milky way texture copy (debug dump)
 	Point point(OctNode *);
+	// volumetric outside view (galaxy_vol.frag): a structured galaxy model
+	// ray marched per pixel instead of the octree cell sprites
+	enum { GV_ELLIPTICAL=0, GV_SPIRAL=1, GV_BARRED=2, GV_FLOCCULENT=3, GV_GLOBULAR=4,
+	       GV_LENTICULAR=5, GV_IRREGULAR=6, GV_PECULIAR=7, GV_TYPES=8 };
+	static const char *typeLabel(int t);
+	struct GalaxyModel {
+		int    type;
+		double disk_scale, disk_height, disk_bright, disk_outer;
+		double bulge_radius, bulge_flat, bulge_bright;
+		double bar_length, bar_ratio, bar_bright, bar_angle;   // angle in degrees
+		double arms, pitch, arm_width, arm_contrast;           // pitch in degrees
+		double arm_start, flocculence, warp, rotation;         // rotation in degrees
+		double dust, dust_offset, dust_thick, dust_filaments;
+		double hii, hii_freq, young, hii_amount, knots;
+		double arm_radius;   // radius of the arm pattern (x outer radius)
+		double gain, stretch;
+		double seed;         // noise offset (variations of a model)
+		int    steps;
+		Color  cbulge, cdisk, carm, chii;
+		GalaxyModel();
+	};
+	GalaxyModel gv;       // model settings not taken from the shape controls
+	int    vol_enabled;   // outside view: volumetric model (else cell sprites)
+	void volume_model(GalaxyModel &g); // gv + type defaults + shape controls
+	void set_volume_vars(class GLSLVarMgr &vars);
+	double adapt_scale();
+	void render_volume();
+	double vol_eye[3];    // eye of the last render_volume() (galaxy coordinates)
+	unsigned int vstars_list; // star catalog of the outside view (display list)
+	int    vstars_n;
+	double vstars_key[12]; // model settings it was made for
+	void make_vol_stars(const GalaxyModel &g, double R);
+	void render_vol_stars();
+	Point *vstars_pick;   // bright stars of the catalog (tree-local): the
+	int    vstars_npick;  // stars that can be picked in the outside view
+	bool   vol_view();    // volumetric outside view (not inside, no night sky)
+	void draw_vol_selpt(); // selected star of the outside view
+	void set_vol_stars_vars(class GLSLVarMgr &vars);
 	static double bgscale;
 	static double fgscale;
 

@@ -1,255 +1,86 @@
 Scene() {
 	View{
-		view=ORBITAL;
-		phi=-11.7169;
-		theta=113.956;
-		height=0.00468535;
-		gndlvl=-64049.8 ft;
-		time=53021.8;
+		view=SURFACE;
+		phi=-6.18648;
+		theta=109.349;
+		height=26.6714 ft;
+		gndlvl=-73031.9 ft;
+		time=2.0356e+06;
 		vstride=1;
 		hstride=1;
 		astride=1;
 		zoom=1;
 		minh=9.4697e-10;
-		heading=90;
-		pitch=-90;
+		heading=-2;
+		tilt=7;
+		angle=3;
 		fov=35;
 		gstride=586570;
 		viewobj=Universe.1.Galaxy.1.System.1.Planet.1;
 	}
 	View{
-		height=0.0046755;
-		gndlvl=-12022.8 ft;
-	}
-	View{
-		phi=-1.76473;
-		theta=77.7663;
-	}
-	View{
-		view=SURFACE;
-		phi=-2.51457e-07;
-		theta=67.5;
-		height=10 miles;
-		gndlvl=-25443.9 ft;
-		heading=0;
-		pitch=0;
-		tilt=-15;
-	}
-	View{
-		height=51223.2 ft;
-	}
-	View{
-		height=25611.6 ft;
-	}
-	View{
-		heading=-17;
-		tilt=-14;
-		angle=-4;
-	}
-	View{
-		phi=-1.49414;
-		theta=70.4004;
-		height=6053.42 ft;
-		gndlvl=-77658 ft;
-		tilt=-15;
-		angle=0;
-	}
-	View{
-		height=34928.2 ft;
-		tilt=-9;
-	}
-	View{
-		view=ORBITAL;
-		phi=-1.53809;
-		theta=70.5212;
-		height=0.003;
-		gndlvl=-77400.8 ft;
-		heading=90;
-		pitch=-90;
-		tilt=0;
-	}
-	View{
-		view=SURFACE;
-		phi=18.9844;
-		theta=46.4062;
-		height=10 miles;
-		gndlvl=15178.4 ft;
-		heading=0;
-		pitch=0;
-		tilt=-15;
-	}
-	View{
-		height=10.1973 miles;
-		heading=-38;
-	}
-	View{
-		phi=18.6658;
-		theta=46.9995;
-		height=1351.55 ft;
-		gndlvl=8932.82 ft;
-	}
-	View{
-		height=32.2747 miles;
-		heading=239;
-		tilt=-6;
-	}
-	View{
-		view=ORBITAL;
-		phi=19.1382;
-		theta=46.8512;
-		height=0.003;
-		gndlvl=12277.4 ft;
-		heading=90;
-		pitch=-90;
-		tilt=0;
-	}
-	View{
-		phi=4.14533;
-		theta=77.626;
-		height=0.00312506;
-	}
-	View{
-		view=SURFACE;
-		phi=-6.32813;
-		theta=93.5156;
-		height=10 miles;
-		gndlvl=-106602 ft;
-		heading=0;
-		pitch=0;
-		tilt=-15;
-	}
-	View{
-		phi=-6.34163;
-		theta=93.5474;
-		height=68.8999 miles;
-		heading=-23;
-		tilt=-21;
-	}
-	View{
-		phi=-8.61328;
-		theta=102.832;
-		height=17921 ft;
-		gndlvl=-72765.3 ft;
-		tilt=-15;
-	}
-	View{
-		height=20.5429 miles;
-		time=230430;
+		time=2.5134e+06;
 		delt=2000;
-		heading=9;
 	}
 	View{
-		phi=-8.26172;
-		theta=104.293;
-		height=2946.85 ft;
-		gndlvl=-69614.7 ft;
-	}
-	View{
-		phi=-6.25863;
-		theta=109.087;
-		height=983.759 ft;
-		heading=17;
-		tilt=-7;
-	}
-	View{
-		height=317.552 ft;
-	}
-	View{
-		phi=-6.30351;
-		theta=108.876;
-		height=4810.99 ft;
-		time=314230;
-		heading=18;
-		tilt=-5;
-		angle=1;
-	}
-	View{
-		height=2754.29 ft;
-		time=1.26763e+06;
-		heading=-15;
-		tilt=-2;
-		angle=14;
-	}
-	View{
-		phi=-6.30372;
-		theta=108.875;
-		height=408.006 ft;
-		heading=10;
-	}
-	View{
-		height=2931.44 ft;
-		heading=-16;
-		tilt=-8;
-		angle=26;
-	}
-	View{
-		time=1.7044e+06;
-		tilt=-2;
-	}
-	View{
-		height=5336.64 ft;
-	}
-	View{
-		height=4470.47 ft;
-		time=370000;
-	}
-	View{
-		phi=-6.25671;
-		theta=109.111;
-		height=459.487 ft;
-		gndlvl=-73031.9 ft;
-		tilt=-15;
-		angle=0;
-	}
-	View{
-		phi=-6.18648;
-		theta=109.349;
-		height=3 ft;
-		heading=0;
-		tilt=-3;
-		angle=1;
-	}
-	View{
-		time=366000;
-	}
-	View{
-		heading=-7;
-		tilt=0;
-	}
-	View{
-		height=52.9495 ft;
-		time=363600;
-		angle=0;
-	}
-	View{
-		time=365000;
+		height=30.1481 ft;
+		time=2.5254e+06;
+		heading=-3;
+		tilt=4;
+		angle=6;
 		vstride=0.02;
 		zoom=0.002;
 		minh=5.68182e-10;
-		radius=0.00198618;
-	}
-	View{
-		height=26.6714 ft;
-		heading=-13;
-		minr=0.00198617;
 		radius=0.00198617;
 	}
+	View{
+		time=2.5544e+06;
+		minr=0.00198617;
+	}
 	Universe {
-		Galaxy(20000) {
-			name="Uncharted";
-			noise.expr=noise(GRADIENT|NLOD,2,7,1,0.2)+0.1*noise(GRADIENT|NLOD,14,5,0.5);
-			color.expr=1*DENSITY;
+		Galaxy(50000) {
+			center.bias=0.875;
+			center.radius=0.5;
+			color.bias=0.30556;
+			color.mix=0.25;
+			density=2;
+			diffusion=4;
+			far.distance=1.70103e+09;
+			gradient=0;
+			name="MilkyWay";
+			near.size=3;
+			noise.cutoff=-0.08332;
+			noise.vertical=0.34722;
+			nova.density=0.05;
+			nova.size=1;
+			radius=1;
+			radius.outer=1;
+			resolution=4;
+			scatter=3.6112;
+			sky.band=0.5;
+			sky.exposure=1;
+			sky.stars=20;
+			twist.radius=1.2;
+			twist.rotation=2.13402;
+			variability=2.61113;
+			noise.expr=noise(GRADIENT|NLOD|SQR,2,7,1,0.2,2,1,1,0,0)+0.5*noise(GRADIENT|NABS|NLOD|SQR|UNS,13,5,-0.78,0.5,2,1,1,0,0);
+			color.expr=pow(DENSITY,3)-RADIUS+noise(GRADIENT|NABS|SCALE|SQR|UNS,0,4,0.15,0.5,2.4,0.73,1,0,-0.5);
 			color.list=Colors(
-				Color(0.50,0.00,0.25),
-				Color(0.00,0.00,1.00),
-				Color(0.00,0.72,1.00),
-				Color(0.50,1.00,1.00),
-				Color(1.00,0.27,0.00),
-				Color(1.00,0.70,0.20),
-				Color(1.00,1.00,0.40),
-				Color(1.00,1.00,0.70)
+				Color(0.00,0.12,1.00,0.00),
+				Color(0.25,0.56,0.62),
+				Color(0.96,0.67,0.57),
+				Color(0.20,0.27,0.37),
+				Color(0.52,0.42,0.42),
+				Color(0.62,0.20,0.07,0.37),
+				Color(0.97,0.80,0.70,0.52),
+				Color(1.00,0.97,0.76),
+				Color(1.00,0.97,0.82),
+				Color(1.00,1.00,1.00)
 				);
+			dust.expr=noise(GRADIENT|NABS,1,6,0.5,0.5,2,1,4,0,0,1e-06);
+			milkyway.expr=DENSITY*(1+noise(GRADIENT,0,5,0.5,0.5,2,1,4,0,0,1e-06));
 			System(1000) {
+				origin=Point(24000,0,0);
 				Star(1.5,0) {
 					color=Color(1,1,0.8);
 					diffuse=Color(1,1,1);
@@ -284,6 +115,8 @@ Scene() {
 					day=24;
 					hscale=0.01;
 					name="Mars";
+					phase=226.454;
+					rot_phase=98.712;
 					shadow=Color(0,0,0,0.22);
 					shine=5.56269;
 					specular=Color(1,1,1,0.14);
@@ -311,7 +144,7 @@ Scene() {
 					Sky(0.0022) {
 						color=Color(0.9,0.78,0);
 						day=24;
-						density=0.3;
+						density=0.1;
 						ghg_fraction=0.95;
 						haze.color=Color(0.98,0.94,0.76,0.78);
 						haze.grad=0.43836;
@@ -319,17 +152,18 @@ Scene() {
 						name="Sky";
 						night.color=Color(0,0,0,0.56);
 						pressure=0.005;
+						redden=2.46576;
+						redden.grad=5;
 						resolution=4;
 						rseed=1.58657;
-						scatter_mix=1;
-						shine=20;
-						sky.grad=3;
+						sky.grad=2;
 						specular=Color(1,1,1);
 						tilt=25;
 						twilight=Color(0.99,0.09,0.19);
 						twilight.max=0.227325;
 						twilight.min=-0.215247;
 						year=687;
+						scatter_mix=1;
 					}
 				}
 			}

@@ -560,6 +560,7 @@ void OctTree::adapt()
 
 //	max_ext=object->resolution()*TheScene->resolution*TheScene->cellsize/resolution();
 	max_ext=5*pow(TheScene->cellsize*object->resolution()*TheScene->resolution,0.2)/resolution();
+	max_ext*=adapt_scale();
 //cout << "ext1:"<< max_ext << endl;
 //	max_ext=4*pow(TheScene->cellsize,0.2)*object->resolution()*TheScene->resolution/resolution();
 //	max_ext=1.25*sqrt(TheScene->cellsize*object->resolution()*TheScene->resolution/resolution());
@@ -1507,6 +1508,297 @@ StarTree::StarTree(double s) : DensityTree(s,LY)
 	sky_list_dirty=true;
 	sky_pick_min=0;
 	eye_sdist=-1e30;
+	vol_enabled=1;
+	vstars_list=0;
+	vstars_n=0;
+	vstars_pick=0;
+	vstars_npick=0;
+	for(int i=0;i<12;i++)
+		vstars_key[i]=-1;
+	vol_eye[0]=vol_eye[1]=vol_eye[2]=0;
+}
+
+//-------------------------------------------------------------
+// StarTree::GalaxyModel defaults: Milky Way like barred spiral
+// - lengths are fractions of the galaxy radius
+//-------------------------------------------------------------
+StarTree::GalaxyModel::GalaxyModel()
+{
+	type=GV_BARRED;
+	disk_scale=0.24;  disk_height=0.012; disk_bright=0.7; disk_outer=1.0;
+	bulge_radius=0.09; bulge_flat=0.75;  bulge_bright=1.2;
+	bar_length=0.22;   bar_ratio=0.34;   bar_bright=6.0;  bar_angle=25;
+	arms=2;            pitch=15;         arm_width=0.13;  arm_contrast=3.0;
+	arm_start=0.22;    flocculence=0.35; warp=0.45;       rotation=0;
+	dust=20;           dust_offset=-0.17;dust_thick=1.0;  dust_filaments=0.8;
+	hii=5;             hii_freq=30;      young=1.0;       hii_amount=0.6;  arm_radius=1;  knots=1;
+	gain=1.6;          stretch=0.75;     steps=96;
+	seed=0;
+	// (Render tab Color widgets; alpha: brightness)
+	cbulge=Color(0.95,0.78,0.56,1);
+	cdisk =Color(0.62,0.70,0.90,1); // (also the haze between the arms)
+	carm  =Color(0.56,0.67,0.92,1);
+	chii  =Color(0.88,0.34,0.45,1);
+}
+
+static bool invert4(const double m[16], double inv[16]);
+//-------------------------------------------------------------
+// StarTree::set_volume_vars() galaxy_vol.frag uniforms
+//-------------------------------------------------------------
+//-------------------------------------------------------------
+// StarTree::adapt_scale() coarser cells when the volumetric model draws
+// the outside view: the cells are then only used for picking star
+// systems (building them all took up to 20 s for irregular galaxies)
+//-------------------------------------------------------------
+double StarTree::adapt_scale()
+{
+	if(vol_enabled && !inside() && !sky_active)
+		return 4;
+	return 1;
+}
+
+const char *StarTree::typeLabel(int t)
+{
+	static const char *names[GV_TYPES]={"Elliptical","Spiral","Barred Spiral","Flocculent",
+		"Globular","Lenticular","Irregular","Peculiar"};
+	return t>=0&&t<GV_TYPES?names[t]:"Spiral";
+}
+
+//-------------------------------------------------------------
+// StarTree::volume_model() model for the outside view
+// - gv: type and the settings that have no control
+// - the shape controls are read here with a meaning for this model; the
+//   octree and the night sky (inside views) keep using them as before
+//     Core           bulge radius (bar length for barred spirals, core
+//                    radius for ellipticals and globular clusters)
+//     Twist angle    turns of the arms from their start to the rim (pitch)
+//     Compression    vertical: disk thickness, bulge flattening, axis
+//                    ratio of ellipticals; radial: bulge brightness
+//     Gradient       radial: disk scale length; vertical: brightness
+//     Noise          amplitude: arm irregularity; cutoff: arm width
+//     Render tab     Dust: dust strength (as for the night sky);
+//                    Nova %/size: star forming knots; color intensity:
+//                    color saturation
+//-------------------------------------------------------------
+void StarTree::volume_model(GalaxyModel &g)
+{
+	g=gv;
+	int t=g.type;
+	double cr=clamp(center_radius,0,1);
+	double comp=clamp(compression,0,1);
+	// type defaults
+	switch(t){
+	case GV_FLOCCULENT:
+		g.arms=5; g.flocculence=0; g.warp*=0.6; g.arm_contrast*=0.8;
+		break;
+	case GV_LENTICULAR:
+		g.arm_contrast=0; g.young=0; g.hii=0; g.flocculence=0;
+		break;
+	case GV_PECULIAR:
+		g.warp*=1.5;
+		break;
+	}
+	bool spiral=t==GV_SPIRAL||t==GV_BARRED||t==GV_FLOCCULENT||t==GV_PECULIAR;
+	// Core is the core radius as a fraction of the galaxy radius (as in
+	// the octree): the bulge glow (~3 scale radii), the bar and the start
+	// of the arms follow it
+	if(t==GV_ELLIPTICAL)
+		g.bulge_radius=0.06+0.3*cr;           // effective radius
+	else if(t==GV_GLOBULAR)
+		g.bulge_radius=0.12+0.3*cr;           // core radius
+	else
+		g.bulge_radius=std::max((t==GV_BARRED?0.16:0.35)*cr,0.02); // barred: a small nucleus in the bar
+	g.bar_length=std::max(1.25*cr,0.08); // a long bar: the arms start at its ends
+	g.arm_start=t==GV_BARRED?g.bar_length:std::max(0.8*cr,0.06);
+	g.arm_radius=clamp(twist_radius/1.5,0.15,1.4);
+	if(spiral){
+		// Twist: the arms wind by Angle between the core and Radius
+		// (1.5: the edge of the disk), where the arm pattern ends
+		double turns=std::max(twist_angle,0.15);
+		double span=log(std::max(g.arm_radius,1.3*g.arm_start)/g.arm_start);
+		g.pitch=clamp(DPR*atan(span/(0.45*TWOPI*turns)),4,50);
+		if(t==GV_BARRED) // two arms sweeping from the bar ends around the disk
+			g.pitch=clamp(DPR*atan(span/(0.6*TWOPI*turns)),4,50);
+		if(t==GV_FLOCCULENT)
+			g.pitch=std::max(g.pitch,22.0); // short, open arm segments
+	}
+	if(t==GV_ELLIPTICAL||t==GV_GLOBULAR)
+		g.bulge_flat=1-0.7*comp;              // axis ratio (E0..E7)
+	else
+		g.bulge_flat=1-0.5*comp;
+	g.disk_height=0.006+0.03*(1-comp);
+	if(t==GV_IRREGULAR)
+		g.disk_height*=4;
+	g.bulge_bright=2.2+2.5*clamp(center_bias,0,2);
+	if(t==GV_ELLIPTICAL||t==GV_GLOBULAR)
+		g.bulge_bright=3+3*clamp(center_bias,0,2);
+	if(t==GV_LENTICULAR)
+		g.disk_bright*=0.6;
+	if(t==GV_BARRED) // the bar carries much of the central light
+		g.bulge_bright*=0.5;
+	if(t==GV_IRREGULAR)
+		g.disk_bright*=1.5;
+	g.disk_scale=0.45/(1+std::max(gradient,0.0));
+	g.gain*=std::max(density_value,0.05);
+	// Sky tab, as in the night sky: Exposure brightens everything, Milky
+	// Way Bright the haze of unresolved young stars (arms, between them)
+	g.gain*=pow(2.0,0.35*clamp(sky_exposure,0,10));
+	g.young*=sqrt(std::max(sky_band,0.0));
+	g.warp*=noise_amplitude;
+	g.arm_width=clamp(g.arm_width+0.5*noise_cutoff,0.04,0.4);
+	g.dust*=bg_random;
+	if(t==GV_IRREGULAR)
+		g.dust*=0.2;
+	// Star Nurseries (star forming regions along the arms: red nebulae
+	// and white clusters of young stars)
+	// - Density: how many there are (the share of the places that have
+	//   one), and a little larger
+	// - Nebula %: how much of them is red nebula rather than white
+	//   clusters (the slider is steep at the low end: old files have 1-2%)
+	g.hii_amount=clamp(0.4*nova_size,0,1);
+	g.hii_freq=clamp(0.8+0.15*nova_size,0.8,1.5); // (size factor)
+	double neb=pow(clamp(nova_density,0,1),0.25);
+	g.hii=3.0*2.6*neb;
+	g.knots=1.6*(1-neb);
+	if(t==GV_LENTICULAR)
+		g.hii=0;
+	// component colors: the alpha of each is its brightness
+	Color *cols[4]={&g.cbulge,&g.cdisk,&g.carm,&g.chii};
+	for(int i=0;i<4;i++){
+		Color &c=*cols[i];
+		double a=clamp(c.alpha(),0,4);
+		c=Color(c.red()*a,c.green()*a,c.blue()*a,1);
+	}
+}
+
+void StarTree::set_volume_vars(GLSLVarMgr &vars)
+{
+	GalaxyModel g;
+	volume_model(g);
+	double R=rmax>0?rmax:0.5*outer_radius*size;
+	vars.newFloatVar("gv_iR",(float)(1.0/R));
+	vars.newFloatVec("gv_type",(float)g.type,(float)g.steps,(float)g.seed,0.0f);
+	vars.newFloatVec("gv_disk",(float)g.disk_scale,(float)g.disk_height,(float)g.disk_bright,(float)g.disk_outer);
+	vars.newFloatVec("gv_bulge",(float)g.bulge_radius,(float)g.bulge_flat,(float)g.bulge_bright,0.0f);
+	vars.newFloatVec("gv_bar",(float)g.bar_length,(float)g.bar_ratio,(float)g.bar_bright,(float)(RPD*g.bar_angle));
+	vars.newFloatVec("gv_arms",(float)g.arms,(float)(RPD*g.pitch),(float)g.arm_width,(float)g.arm_contrast);
+	vars.newFloatVec("gv_arms2",(float)g.arm_start,(float)g.flocculence,(float)g.warp,(float)(RPD*g.rotation));
+	vars.newFloatVec("gv_dust",(float)g.dust,(float)g.dust_offset,(float)g.dust_thick,(float)g.dust_filaments);
+	vars.newFloatVec("gv_hii",(float)g.hii,(float)g.hii_freq,(float)g.young,(float)g.hii_amount);
+	vars.newFloatVec("gv_view",(float)g.gain,(float)g.stretch,(float)g.arm_radius,(float)g.knots);
+	// dust.expr clouds: galaxy radius in dust units, pixel angle
+	double hpix=TheScene->window_height>0?TheScene->window_height:500;
+	vars.newFloatVec("gv_dust2",(float)(R/(1000.0*LY)),(float)(RPD*TheScene->fov/hpix),0.0f,0.0f);
+	vars.newFloatVec("gv_cbulge",(float)g.cbulge.red(),(float)g.cbulge.green(),(float)g.cbulge.blue());
+	vars.newFloatVec("gv_cdisk",(float)g.cdisk.red(),(float)g.cdisk.green(),(float)g.cdisk.blue());
+	vars.newFloatVec("gv_carm",(float)g.carm.red(),(float)g.carm.green(),(float)g.carm.blue());
+	vars.newFloatVec("gv_chii",(float)g.chii.red(),(float)g.chii.green(),(float)g.chii.blue());
+}
+
+//-------------------------------------------------------------
+// StarTree::render_volume() screen quad for galaxy_vol.frag
+// - called with the volume program set (Galaxy::setVolumeProgram())
+// - each corner gets its view ray in galaxy coordinates: direction
+//   (texcoord 0) and origin at the eye (texcoord 1)
+// - the rays come from the x, y and w rows of projection*modelview only:
+//   with the large far/near ratios of galaxy views the depth row is
+//   nearly the w row, and inverting the whole matrix failed (det 0) -
+//   nothing was drawn in some oblique views
+//   eye:       the point where x, y and w are all 0
+//   direction: along both planes x-sx*w=0 and y-sy*w=0
+//-------------------------------------------------------------
+void StarTree::render_volume()
+{
+	GLdouble M[16],P[16],C[16];
+	glGetDoublev(GL_MODELVIEW_MATRIX,M);
+	glGetDoublev(GL_PROJECTION_MATRIX,P);
+	for(int c=0;c<4;c++)
+		for(int r=0;r<4;r++){
+			double t=0;
+			for(int n=0;n<4;n++)
+				t+=P[n*4+r]*M[c*4+n];
+			C[c*4+r]=t;
+		}
+	// rows (column major storage)
+	double row[4][4];
+	for(int r=0;r<4;r++)
+		for(int c=0;c<4;c++)
+			row[r][c]=C[c*4+r];
+	// eye: solve rows 0,1,3 (xyz part) * e = -w part; rows scaled to 1
+	// (their entries differ by many orders of magnitude), partial pivoting
+	double A[3][4];
+	int ri[3]={0,1,3};
+	for(int i=0;i<3;i++){
+		double s=0;
+		for(int c=0;c<4;c++)
+			s=std::max(s,fabs(row[ri[i]][c]));
+		if(s==0)
+			return;
+		for(int c=0;c<3;c++)
+			A[i][c]=row[ri[i]][c]/s;
+		A[i][3]=-row[ri[i]][3]/s;
+	}
+	for(int k=0;k<3;k++){
+		int p=k;
+		for(int i=k+1;i<3;i++)
+			if(fabs(A[i][k])>fabs(A[p][k]))
+				p=i;
+		if(A[p][k]==0)
+			return;
+		for(int c=0;c<4;c++)
+			std::swap(A[k][c],A[p][c]);
+		for(int i=0;i<3;i++){
+			if(i==k)
+				continue;
+			double f=A[i][k]/A[k][k];
+			for(int c=k;c<4;c++)
+				A[i][c]-=f*A[k][c];
+		}
+	}
+	double eye[3];
+	for(int i=0;i<3;i++)
+		vol_eye[i]=eye[i]=A[i][3]/A[i][i];
+
+	static const double cx[4]={-1,1,1,-1};
+	static const double cy[4]={-1,-1,1,1};
+
+	glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_CURRENT_BIT);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+	glDepthMask(GL_FALSE);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA); // premultiplied
+	glMatrixMode(GL_PROJECTION);
+	glPushMatrix();
+	glLoadIdentity();
+	glMatrixMode(GL_MODELVIEW);
+	glPushMatrix();
+	glLoadIdentity();
+	glColor4d(1,1,1,1);
+	glBegin(GL_QUADS);
+	for(int i=0;i<4;i++){
+		double n1[3],n2[3],d[3];
+		for(int c=0;c<3;c++){
+			n1[c]=row[0][c]-cx[i]*row[3][c];
+			n2[c]=row[1][c]-cy[i]*row[3][c];
+		}
+		d[0]=n1[1]*n2[2]-n1[2]*n2[1];
+		d[1]=n1[2]*n2[0]-n1[0]*n2[2];
+		d[2]=n1[0]*n2[1]-n1[1]*n2[0];
+		// forward: w grows along the ray
+		if(row[3][0]*d[0]+row[3][1]*d[1]+row[3][2]*d[2]<0){
+			d[0]=-d[0]; d[1]=-d[1]; d[2]=-d[2];
+		}
+		glMultiTexCoord3dARB(GL_TEXTURE0,d[0],d[1],d[2]);
+		glMultiTexCoord3dARB(GL_TEXTURE1,eye[0],eye[1],eye[2]);
+		glVertex3d(cx[i],cy[i],0);
+	}
+	glEnd();
+	glMatrixMode(GL_PROJECTION);
+	glPopMatrix();
+	glMatrixMode(GL_MODELVIEW);
+	glPopMatrix();
+	glPopAttrib();
 }
 
 const char *StarTree::typeName()
@@ -1597,12 +1889,51 @@ void StarTree::draw_selpt()
 	// star's sprite (often a dust cloud) and size
 	glPushAttrib(GL_CURRENT_BIT|GL_POINT_BIT|GL_ENABLE_BIT|GL_DEPTH_BUFFER_BIT);
 	glDisable(GL_DEPTH_TEST);
-	double pts=24;
-	if(Render.draw_shaded()) // index 0 = star sprite, no rotation
-		glVertexAttrib4d(GLSLMgr::TexCoordsID, 0.001, 0, pts, 0.5);
+	// point sprite state of its own: the round dot needs gl_PointCoord (in
+	// the volumetric outside view no cell sprites run before it and the
+	// marker came out as a square)
+	glEnable(GL_POINT_SPRITE);
+	glTexEnvf(GL_POINT_SPRITE,GL_COORD_REPLACE,GL_TRUE);
+	glEnable(GL_VERTEX_PROGRAM_POINT_SIZE);
+	double pts=16;
+	// index <0: round dot drawn by galaxy.frag itself (no sprite texture:
+	// after the volumetric outside view the marker came out as a square)
+	if(Render.draw_shaded())
+		glVertexAttrib4d(GLSLMgr::TexCoordsID, -1, 0, pts, 0.5);
   	glPointSize(pts);
 	glColor4d(1,1,0,1);
 	glBegin(GL_POINTS);
+	glVertex3dv((double*)(&selpt));
+	glEnd();
+	glPopAttrib();
+}
+
+//-------------------------------------------------------------
+// StarTree::vol_view() volumetric outside view
+//-------------------------------------------------------------
+bool StarTree::vol_view()
+{
+	return vol_enabled && !inside() && !sky_active;
+}
+
+//-------------------------------------------------------------
+// StarTree::draw_vol_selpt() selected star of the volumetric outside view
+// - called with the galaxy_stars program set (Galaxy::render_object()):
+//   texcoord 0 w=2 marks it (a large yellow round star, galaxy_stars.vert)
+//-------------------------------------------------------------
+void StarTree::draw_vol_selpt()
+{
+	glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_POINT_BIT);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+	glDepthMask(GL_FALSE);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_ONE,GL_ONE);
+	glEnable(GL_POINT_SPRITE);
+	glTexEnvf(GL_POINT_SPRITE,GL_COORD_REPLACE,GL_TRUE);
+	glEnable(GL_VERTEX_PROGRAM_POINT_SIZE);
+	glBegin(GL_POINTS);
+	glMultiTexCoord4fARB(GL_TEXTURE0,8.0f,0.5f,1.0f,2.0f);
 	glVertex3dv((double*)(&selpt));
 	glEnd();
 	glPopAttrib();
@@ -1650,6 +1981,18 @@ void StarTree::select()
 			glLoadName(id);
 			glBegin(GL_POINTS);
 			glVertex3dv((double*)(&sky_list[i].p));
+			glEnd();
+		}
+	}
+	else if(vol_view()){
+		// volumetric outside view: only the bright stars of the catalog
+		// can be picked (see point())
+		for(int i=0;i<vstars_npick;i++){
+			int id=Raster.set_id();
+			Raster.set_data((MapNode*)(vstars_pick+i));
+			glLoadName(id);
+			glBegin(GL_POINTS);
+			glVertex3dv((double*)(vstars_pick+i));
 			glEnd();
 		}
 	}
@@ -1758,6 +2101,140 @@ static inline double sky_rand(unsigned int &h)
 	h^=h<<13; h^=h>>17; h^=h<<5;
 	return ((h&0xffffff)+0.5)/16777216.0; // 0..1 exclusive
 }
+//-------------------------------------------------------------
+// StarTree::make_vol_stars() star catalog of the volumetric outside view
+// - positions sampled from the smooth profiles of the model (disk, bulge,
+//   ellipsoid, cluster), normalized coordinates; galaxy_stars.vert decides
+//   how bright and what color each one is (arms, dust) from the model
+// - kept in a display list, made again when the model changes
+//-------------------------------------------------------------
+void StarTree::make_vol_stars(const GalaxyModel &g, double R)
+{
+	int t=g.type;
+	double key[12]={(double)t,g.disk_scale,g.disk_height,g.bulge_radius,g.bulge_flat,
+		g.disk_outer,g.seed,R,bg_density,sky_stars,fgfar,0};
+	bool same=vstars_list!=0;
+	for(int i=0;i<12;i++)
+		if(key[i]!=vstars_key[i])
+			same=false;
+	if(same)
+		return;
+	for(int i=0;i<12;i++)
+		vstars_key[i]=key[i];
+	if(!vstars_list)
+		vstars_list=glGenLists(1);
+
+	unsigned int h1=sky_hash((unsigned int)(g.seed*1000)+17,(unsigned int)t+3);
+	double dens=clamp(bg_density,0,5);
+	// two kinds of point stars, as in the night sky:
+	// - dim: Render tab Stars Far (number), Star Size Far
+	// - bright: Sky tab Stars Density and Render tab Stars Near (number),
+	//   Star Size Near
+	int bd=0,bb=0; // disk, bulge stars at density 1
+	switch(t){
+	case GV_GLOBULAR:   bb=60000; break;
+	case GV_ELLIPTICAL: bb=25000; break;
+	case GV_IRREGULAR:  bd=25000; break;
+	case GV_LENTICULAR: bd=15000; bb=8000; break;
+	default:            bd=40000; bb=3000; break;
+	}
+	double kb=0.012*clamp(sky_stars,0,20)/4*sqrt(clamp(fgfar/(25*LY),0.2,20));
+	int ndisk=(int)(bd*dens), nbulge=(int)(bb*dens);
+	int nbdisk=(int)(bd*kb), nbbulge=(int)(bb*kb);
+	double Rd=g.disk_scale, hz=g.disk_height, rout=g.disk_outer;
+	double Rb=std::max(g.bulge_radius,1e-3), q=g.bulge_flat;
+	if(t==GV_IRREGULAR)
+		hz*=1; // (thickness already scaled in volume_model)
+	delete [] vstars_pick;
+	vstars_pick=new Point[nbdisk+nbbulge+1];
+	vstars_npick=0;
+	glNewList(vstars_list,GL_COMPILE);
+	glBegin(GL_POINTS);
+	vstars_n=0;
+	// disk: exponential in radius (surface density r*exp(-r/Rd)), sech^2
+	// vertically
+	// (the bright stars have their own random sequence: they stay where
+	// they are when the number of dim stars changes)
+	unsigned int h2=sky_hash((unsigned int)(g.seed*1000)+29,(unsigned int)t+7);
+	for(int i=0;i<ndisk+nbdisk;i++){
+		bool bright=i>=ndisk;
+		unsigned int &h=bright?h2:h1;
+		double r=-Rd*log(sky_rand(h)*sky_rand(h));
+		if(r>1.05*rout)
+			continue;
+		double a=TWOPI*sky_rand(h);
+		double y=hz*atanh(clamp(2*sky_rand(h)-1,-0.999,0.999));
+		double lum=bright?std::min(1.5*pow(sky_rand(h),-0.6),8.0):std::min(0.15*pow(sky_rand(h),-1.1),1.2);
+		glMultiTexCoord4fARB(GL_TEXTURE0,(float)lum,(float)sky_rand(h),0.0f,bright?1.0f:0.0f);
+		glVertex3d(r*cos(a)*R,y*R,r*sin(a)*R);
+		if(bright)
+			vstars_pick[vstars_npick++]=Point(r*cos(a)*R,y*R,r*sin(a)*R);
+		vstars_n++;
+	}
+	// bulge, ellipsoid, cluster
+	for(int i=0;i<nbulge+nbbulge;i++){
+		bool bright=i>=nbulge;
+		unsigned int &h=bright?h2:h1;
+		double r;
+		if(t==GV_GLOBULAR){ // Plummer: dense core, wide halo
+			double u=sky_rand(h);
+			r=Rb/sqrt(pow(u,-2.0/3.0)-1);
+		}
+		else if(t==GV_ELLIPTICAL)
+			r=-0.6*Rb*log(sky_rand(h)*sky_rand(h)*sky_rand(h));
+		else
+			r=-0.5*Rb*log(sky_rand(h)*sky_rand(h));
+		if(r>1.0)
+			continue;
+		double z=2*sky_rand(h)-1, a=TWOPI*sky_rand(h), s=sqrt(1-z*z);
+		double lum=bright?std::min(1.5*pow(sky_rand(h),-0.6),8.0):std::min(0.15*pow(sky_rand(h),-1.1),1.2);
+		glMultiTexCoord4fARB(GL_TEXTURE0,(float)lum,(float)sky_rand(h),1.0f,bright?1.0f:0.0f);
+		glVertex3d(r*s*cos(a)*R,r*z*q*R,r*s*sin(a)*R);
+		if(bright)
+			vstars_pick[vstars_npick++]=Point(r*s*cos(a)*R,r*z*q*R,r*s*sin(a)*R);
+		vstars_n++;
+	}
+	glEnd();
+	glEndList();
+}
+
+//-------------------------------------------------------------
+// StarTree::set_vol_stars_vars() galaxy_stars.vert uniforms
+// - eye (normalized) of the last render_volume(); Render tab Far size:
+//   star size
+//-------------------------------------------------------------
+void StarTree::set_vol_stars_vars(GLSLVarMgr &vars)
+{
+	double R=rmax>0?rmax:0.5*outer_radius*size;
+	vars.newFloatVec("gv_eye",(float)(vol_eye[0]/R),(float)(vol_eye[1]/R),(float)(vol_eye[2]/R));
+	// brightness, size of the dim stars (Far), of the bright stars (Near),
+	// size variability
+	vars.newFloatVec("gv_stars",0.6f,(float)bgpt1,(float)fgpt1,(float)fg_random);
+}
+
+//-------------------------------------------------------------
+// StarTree::render_vol_stars() draw the star catalog (additive points)
+// - called with the galaxy_stars program set (Galaxy::setVolumeProgram())
+//-------------------------------------------------------------
+void StarTree::render_vol_stars()
+{
+	GalaxyModel g;
+	volume_model(g);
+	double R=rmax>0?rmax:0.5*outer_radius*size;
+	make_vol_stars(g,R);
+	glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_POINT_BIT);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+	glDepthMask(GL_FALSE);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_ONE,GL_ONE);
+	glEnable(GL_POINT_SPRITE);
+	glTexEnvf(GL_POINT_SPRITE,GL_COORD_REPLACE,GL_TRUE);
+	glEnable(GL_VERTEX_PROGRAM_POINT_SIZE);
+	glCallList(vstars_list);
+	glPopAttrib();
+}
+
 //-------------------------------------------------------------
 // StarTree::update_sky() update the night sky (inside view)
 // - returns false if the eye isn't inside the star disk
@@ -2133,6 +2610,53 @@ void StarTree::make_dust_table(Galaxy *g, std::vector<Point> &pts, double lo, do
 	}
 	sky_pass(object,pm);
 	sky_dtab_ok=true;
+}
+
+//-------------------------------------------------------------
+// StarTree::ensure_dust_table() dust.expr range table without a night sky
+// march (the volumetric outside view uses it too, see make_dust_table())
+//-------------------------------------------------------------
+void StarTree::ensure_dust_table()
+{
+	Galaxy *g=(Galaxy*)object;
+	if(sky_dtab_ok || !g || !g->dust_expr)
+		return;
+	std::vector<Point> pts;
+	unsigned int h=sky_hash(12345,678);
+	double rmx=0.5*outer_radius;
+	double rs=rnoise, ps=pnoise;
+	rnoise=pnoise=0;
+	for(int n=0;n<20000 && (int)pts.size()<3000;n++){
+		Point pf((2*sky_rand(h)-1)*rmx,(2*sky_rand(h)-1)*SKY_DUST_LAYER,
+		         (2*sky_rand(h)-1)*rmx);
+		Point gp=pf*size;
+		double ds=test_surface(gp);
+		if(0.5+ds/(SKY_DUST_LAYER*size)<=0)
+			continue;
+		pts.push_back(pf*(size/(SKY_DUST_SCALE*LY)));
+	}
+	rnoise=rs; pnoise=ps;
+	if(pts.size()<20)
+		return;
+	int pm=sky_pass(object,2);
+	std::vector<float> vals;
+	for(size_t n=0;n<pts.size();n++)
+		vals.push_back((float)g->skyNoise(g->dust_expr,pts[n]));
+	std::vector<float> s=vals;
+	size_t n5=s.size()/20, n95=s.size()-1-s.size()/20;
+	std::nth_element(s.begin(),s.begin()+n5,s.end());
+	double lo=s[n5];
+	std::nth_element(s.begin(),s.begin()+n95,s.end());
+	double hi=s[n95];
+	double gfull=0;
+	for(size_t n=0;n<vals.size();n++){
+		double d=hi>lo?clamp((vals[n]-lo)/(hi-lo),0,1):0;
+		d=d>0.5?d-0.5:0;
+		gfull+=8*d*d;
+	}
+	gfull/=vals.size();
+	sky_pass(object,pm);
+	make_dust_table(g,pts,lo,hi,gfull);
 }
 
 //-------------------------------------------------------------
@@ -2835,6 +3359,11 @@ Point StarTree::point(OctNode *n)
 	SkyStar *st=(SkyStar*)n;
 	if(sky_list && st>=sky_list && st<sky_list+sky_nstars){
 		selpt=st->p;
+		return selpt;
+	}
+	Point *vp=(Point*)n; // outside view: a bright star of the catalog
+	if(vstars_pick && vp>=vstars_pick && vp<vstars_pick+vstars_npick){
+		selpt=*vp;
 		return selpt;
 	}
 	return OctTree::point(n);

@@ -95,12 +95,17 @@ protected:
 
 	ExprTextCtrl *ColorExpr;
 	ExprTextCtrl *DustExpr;
+	wxStaticText *TypeLabel;
+	wxCheckBox   *VolumeCheck;
 	ExprTextCtrl *MilkyWayExpr;
 
 	wxButton *colors[NUM_COLORS];
 
-	SliderCtrl	*CMixSlider;
-	SliderCtrl	*CBiasSlider;
+	// colors of the model components (brightness: the slider)
+	ColorSlider *CCoreSlider;
+	ColorSlider *CDiskSlider;
+	ColorSlider *CArmsSlider;
+	ColorSlider *CNurserySlider;
 
 	void set_view(int t,double x,double y,double z);
 	Point viewpoint;
@@ -171,9 +176,10 @@ public:
 		delete SkyExposureSlider;
 		delete SkyStarsSlider;
 		delete SkyBandSlider;
-		delete ColorExpr;
-		delete CMixSlider;
-		delete CBiasSlider;
+		delete CCoreSlider;
+		delete CDiskSlider;
+		delete CArmsSlider;
+		delete CNurserySlider;
 		delete temp_state;
 	}
 
@@ -224,8 +230,31 @@ public:
 	DEFINE_SLIDER_RENDER_EVENTS(FarRandom)
 
 	DEFINE_SLIDER_RENDER_EVENTS(NearRandom)
-	DEFINE_SLIDER_RENDER_EVENTS(CMix)
-	DEFINE_SLIDER_RENDER_EVENTS(CBias)
+#define DEFINE_GALAXY_COLOR_EVENTS(NAME,VAR) \
+    void OnEnd##NAME##Slider(wxScrollEvent& event){ \
+		OnColorSlider( NAME##Slider, ((StarTree*)object()->tree)->gv.VAR); \
+		changing=false; \
+		invalidateRender(); \
+		TheView->set_changed_render(); \
+	} \
+    void On##NAME##Slider(wxScrollEvent& event){ \
+		if(TheScene->motion()) changing=true; \
+		NAME##Slider->setValueFromSlider(); \
+	} \
+    void On##NAME##Text (wxCommandEvent& event){ \
+		OnColorText( NAME##Slider, ((StarTree*)object()->tree)->gv.VAR); \
+		invalidateRender(); \
+		TheView->set_changed_render(); \
+	} \
+    void On##NAME##Color(wxColourPickerEvent& WXUNUSED(event)){ \
+		OnColorValue(NAME##Slider, ((StarTree*)object()->tree)->gv.VAR); \
+		invalidateRender(); \
+		TheView->set_changed_render(); \
+	}
+	DEFINE_GALAXY_COLOR_EVENTS(CCore,cbulge)
+	DEFINE_GALAXY_COLOR_EVENTS(CDisk,cdisk)
+	DEFINE_GALAXY_COLOR_EVENTS(CArms,carm)
+	DEFINE_GALAXY_COLOR_EVENTS(CNursery,chii)
 	DEFINE_SLIDER_RENDER_EVENTS(NovaSize)
 	DEFINE_SLIDER_RENDER_EVENTS(NovaDensity)
 	DEFINE_SLIDER_RENDER_EVENTS(SkyExposure)
@@ -244,6 +273,10 @@ public:
 	void OnBarred(wxCommandEvent& event);
 	void OnGlobular(wxCommandEvent& event);
 	void OnElyptical(wxCommandEvent& event);
+	void OnLenticular(wxCommandEvent& event);
+	void OnFlocculent(wxCommandEvent& event);
+	void OnPeculiar(wxCommandEvent& event);
+	void OnVolume(wxCommandEvent& event);
 
     void OnSetDefault(wxCommandEvent& event);
     void OnColorButton(wxCommandEvent& event);

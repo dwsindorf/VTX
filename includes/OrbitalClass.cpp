@@ -1697,6 +1697,102 @@ bool Galaxy::setProgram(){
 }
 
 //-------------------------------------------------------------
+// Galaxy::setVolumeProgram() volumetric galaxy program (outside view)
+//-------------------------------------------------------------
+bool Galaxy::setVolumeProgram(bool stars_pass){
+	StarTree *stars=(StarTree *)tree;
+	char frag_shader[128]="galaxy_vol.frag";
+	char vert_shader[128]="galaxy_vol.vert";
+	if(stars_pass){
+		strcpy(frag_shader,"galaxy_stars.frag");
+		strcpy(vert_shader,"galaxy_stars.vert");
+	}
+	// dust clouds from dust.expr (SKY_DUST in galaxy_model.h), as for the
+	// night sky (see setProgram()); no double precision noise point: the
+	// dust coordinates of an outside view are small
+	// - the haze of unresolved stars is scaled by milkyway.expr (SKY_HAZE,
+	//   Sky tab Light) evaluated for DENSITY 1
+	static char bad_haze[MAXSTR]="";  // expression that didn't compile
+	char defs[2*MAXSTR+512]="";
+	char dexpr[MAXSTR]="", hexpr[MAXSTR]="";
+	sky_noise_nodes.reset();
+	stars->ensure_dust_table();
+	bool use_dust=dust_expr && stars->sky_dtab_ok;
+	if(use_dust)
+		dust_expr->visit(collect_sky_noise);
+	int nd=sky_noise_nodes.size;
+	use_dust=nd>0;
+	bool use_haze=milkyway_expr!=0;
+	if(use_haze)
+		milkyway_expr->visit(collect_sky_noise);
+	int nn=sky_noise_nodes.size;
+	if(nn==nd)
+		use_haze=false; // no noise in it: nothing to add to the model
+	for(int i=0;i<nn;i++)
+		sky_noise_nodes[i]->id=i;
+	CurrentScope=&exprs;
+	CurrentScope->set_shader(1);
+	if(use_dust)
+		dust_expr->valueString(dexpr);
+	if(use_haze)
+		milkyway_expr->valueString(hexpr);
+	CurrentScope->set_shader(0);
+	if(use_haze && strcmp(hexpr,bad_haze)==0){
+		use_haze=false;
+		while(sky_noise_nodes.size>nd)
+			sky_noise_nodes.size--;
+		nn=nd;
+	}
+	if(nn>0)
+		sprintf(defs,"#define NVALS %d\n",nn);
+	if(use_dust)
+		sprintf(defs+strlen(defs),"#define SKY_DUST %s\n#define SKY_NTAB %d\n",dexpr,(int)StarTree::SKY_NTAB);
+	if(use_haze)
+		sprintf(defs+strlen(defs),"#define SKY_HAZE %s\n",hexpr);
+	GLSLMgr::setDefString(defs);
+	GLSLMgr::loadProgram(vert_shader,frag_shader);
+	GLhandleARB program=GLSLMgr::programHandle();
+	if(!program && use_haze){ // (e.g. a variable the shader doesn't have)
+		cout << "galaxy volume: Light expression not usable in the shader: "<<hexpr<< endl;
+		strcpy(bad_haze,hexpr);
+		return setVolumeProgram(stars_pass);
+	}
+	if(!program){
+		cout << "Error building galaxy volume program "<< endl;
+		return false;
+	}
+	GLSLVarMgr vars;
+	stars->gv.seed=fmod(rseed*17.31,97.0); // variations between galaxies
+	stars->set_volume_vars(vars);
+	if(stars_pass)
+		stars->set_vol_stars_vars(vars);
+	vars.setProgram(program);
+	vars.loadVars();
+	if(sky_noise_nodes.size){
+		CurrentScope=&exprs;
+		int pm=exprs.passmode();
+		exprs.set_passmode(2);
+		double seed=TheNoise.rseed;
+		TheNoise.rseed=0;  // as Galaxy::skyNoise()
+		for(int i=0;i<sky_noise_nodes.size;i++)
+			sky_noise_nodes[i]->setProgram();
+		TheNoise.rseed=seed;
+		exprs.set_passmode(pm);
+		if(use_dust)
+			stars->set_sky_dust_vars(program);
+	}
+
+	GLSLMgr::pass=0;
+	if(TheScene->inside_sky()||Raster.do_shaders)
+		GLSLMgr::setFBOReadWritePass();
+	else
+		GLSLMgr::setFBORenderPass();
+	GLSLMgr::loadVars();
+	GLSLMgr::setProgram();
+	return true;
+}
+
+//-------------------------------------------------------------
 // Galaxy::render() render galaxy
 //-------------------------------------------------------------
 void Galaxy::render()
@@ -1731,6 +1827,13 @@ void Galaxy::render_object()
 
 	stars->set_render_fg(stars->inside());
 	stars->set_render_bg(true);
+	// outside the star disk: volumetric model (galaxy_vol.frag)
+	bool vol=!sky && Render.draw_shaded() && stars->vol_enabled;
+	if(vol && setVolumeProgram(false)){
+		stars->render_volume();
+		if(setVolumeProgram(true)) // its stars
+			stars->render_vol_stars();
+	}
 	if(Render.draw_shaded()){
 		glActiveTextureARB(GL_TEXTURE0);
 		glEnable(GL_TEXTURE_2D);
@@ -1757,10 +1860,14 @@ void Galaxy::render_object()
 		stars->render_band();
 		stars->render_sky_stars();
 	}
-	else
+	else if(!vol)
 		DensityCloud::render_object();
-	if(TheScene->focusobj==this) // highlight selected star (tree-local)
-	    tree->draw_selpt();
+	if(TheScene->focusobj==this){ // highlight selected star (tree-local)
+		if(vol && stars->vol_view() && setVolumeProgram(true))
+			stars->draw_vol_selpt(); // (with the program of its stars)
+		else
+			tree->draw_selpt();
+	}
 	glActiveTextureARB(GL_TEXTURE0);
 	glDisable(GL_VERTEX_PROGRAM_POINT_SIZE);
 	TheScene->popMatrix();
@@ -1930,7 +2037,28 @@ void Galaxy::set_vars()
 	TSET("sky.exposure",sky_exposure);
 	TSET("sky.stars",sky_stars);
 	TSET("sky.band",sky_band);
+	// outside view model (always saved: an old file without it gets a type
+	// inferred from the shape settings, see get_vars())
+	exprs.set_var("galaxy.type",(double)tree_mgr->gv.type,1);
+	TSET("galaxy.volume",vol_enabled);
+	CSET("color.core",tree_mgr->gv.cbulge,tree_defs->gv.cbulge);
+	CSET("color.disk",tree_mgr->gv.cdisk,tree_defs->gv.cdisk);
+	CSET("color.arms",tree_mgr->gv.carm,tree_defs->gv.carm);
+	CSET("color.nursery",tree_mgr->gv.chii,tree_defs->gv.chii);
+}
 
+//------------------------------------------------------------
+// Galaxy::inferType() outside view type for a file without galaxy.type
+// - from the shape settings the Default Shape presets set
+//-------------------------------------------------------------
+static int inferType(StarTree *t)
+{
+	if(t->center_radius<=0)
+		return t->outer_radius<=0.65?StarTree::GV_GLOBULAR:
+		      (t->noise_amplitude>=0.5?StarTree::GV_IRREGULAR:StarTree::GV_ELLIPTICAL);
+	if(t->center_radius>=0.6)
+		return StarTree::GV_ELLIPTICAL;
+	return t->twist_angle<1.0?StarTree::GV_BARRED:StarTree::GV_SPIRAL;
 }
 
 //------------------------------------------------------------
@@ -1967,6 +2095,15 @@ void Galaxy::get_vars()
 	TDGET("variability",fg_random);
 	TDGET("sky.exposure",sky_exposure);
 	TDGET("sky.stars",sky_stars);
+	if(exprs.get_local("galaxy.type",Td))
+		tree_mgr->gv.type=(int)clamp(Td.s,0,StarTree::GV_TYPES-1);
+	else
+		tree_mgr->gv.type=inferType(tree_mgr);
+	TDGET("galaxy.volume",vol_enabled);
+	if(exprs.get_local("color.core",Td)) tree_mgr->gv.cbulge=Td.c;
+	if(exprs.get_local("color.disk",Td)) tree_mgr->gv.cdisk=Td.c;
+	if(exprs.get_local("color.arms",Td)) tree_mgr->gv.carm=Td.c;
+	if(exprs.get_local("color.nursery",Td)) tree_mgr->gv.chii=Td.c;
 	TDGET("sky.band",sky_band);
 }
 
