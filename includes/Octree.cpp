@@ -1309,6 +1309,16 @@ void StarTree::set_volume_vars(GLSLVarMgr &vars)
 //-------------------------------------------------------------
 void StarTree::render_volume()
 {
+	volume_quad(vol_eye);
+}
+
+//-------------------------------------------------------------
+// StarTree::volume_quad() screen quad for a ray march in the coordinates
+// of the current modelview matrix (also used by Nebula)
+// - texcoord 0: ray direction at each corner, 1: the eye (returned)
+//-------------------------------------------------------------
+bool StarTree::volume_quad(double eye[3])
+{
 	GLdouble M[16],P[16],C[16];
 	glGetDoublev(GL_MODELVIEW_MATRIX,M);
 	glGetDoublev(GL_PROJECTION_MATRIX,P);
@@ -1333,7 +1343,7 @@ void StarTree::render_volume()
 		for(int c=0;c<4;c++)
 			s=std::max(s,fabs(row[ri[i]][c]));
 		if(s==0)
-			return;
+			return false;
 		for(int c=0;c<3;c++)
 			A[i][c]=row[ri[i]][c]/s;
 		A[i][3]=-row[ri[i]][3]/s;
@@ -1344,7 +1354,7 @@ void StarTree::render_volume()
 			if(fabs(A[i][k])>fabs(A[p][k]))
 				p=i;
 		if(A[p][k]==0)
-			return;
+			return false;
 		for(int c=0;c<4;c++)
 			std::swap(A[k][c],A[p][c]);
 		for(int i=0;i<3;i++){
@@ -1355,9 +1365,8 @@ void StarTree::render_volume()
 				A[i][c]-=f*A[k][c];
 		}
 	}
-	double eye[3];
 	for(int i=0;i<3;i++)
-		vol_eye[i]=eye[i]=A[i][3]/A[i][i];
+		eye[i]=A[i][3]/A[i][i];
 
 	static const double cx[4]={-1,1,1,-1};
 	static const double cy[4]={-1,-1,1,1};
@@ -1399,6 +1408,7 @@ void StarTree::render_volume()
 	glMatrixMode(GL_MODELVIEW);
 	glPopMatrix();
 	glPopAttrib();
+	return true;
 }
 
 const char *StarTree::typeName()

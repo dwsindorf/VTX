@@ -1313,56 +1313,615 @@ void DensityCloud::save(FILE *fp)
 	}
 }
 
-//************************************************************
-// Nebula class
-//************************************************************
-DensityTree Nebula::_defaults(10.0,0.1*LY);
+// noise nodes of an expression compiled into a shader (galaxy dust and
+// light, nebula gas and dust)
+static Array<TNnoise*> sky_noise_nodes;
+static void collect_sky_noise(TNode *n){
+	if(n->typeValue()==ID_NOISE)
+		sky_noise_nodes.add((TNnoise*)n);
+}
 
-Nebula::Nebula(double s) : DensityCloud(1.0)
+//************************************************************
+// Nebula class: an emission nebula in a galaxy
+// - a volumetric model drawn by a ray march (Shaders/nebula.frag), from
+//   any distance, outside or inside it
+// - size: radius in light years; origin: position in the galaxy
+//************************************************************
+const char *Nebula::def_gas_expr="noise(GRADIENT,1,7,0.5,0.5,2)";
+const char *Nebula::def_dust_expr="noise(GRADIENT|NABS,1.5,6,0.5,0.5,2)";
+const char *Nebula::def_warp_expr="noise(GRADIENT,0,2,0.5,0.5,2)";
+
+Nebula::Nebula(double s) : Orbital(s*LY)
 {
-#ifdef DEBUG_OBJS
-	printf("Nebula\n");
-#endif
-	tree=new DensityTree(s,0.1*LY);
-	tree->object=this;
+	neb_defaults();
 }
-Nebula::Nebula(Orbital *m,double s) : DensityCloud(m,1.0)
+
+Nebula::Nebula(Orbital *m,double s) : Orbital(m,s*LY)
 {
-#ifdef DEBUG_OBJS
-	printf("Nebula\n");
-#endif
-	tree=new DensityTree(s,0.1*LY);
-	tree->object=this;
+	neb_defaults();
 }
+
 Nebula::~Nebula()
 {
-#ifdef DEBUG_OBJS
-	printf("~Nebula\n");
-#endif
 }
 
-//-------------------------------------------------------------
-// Nebula::init()     initialize
-//-------------------------------------------------------------
-void Nebula::init()
+void Nebula::neb_defaults()
 {
-	DensityCloud::init();
+	gas=1;
+	dust=1;
+	turbulence=0.4;
+	star_scatter=1;
+	freq=2;
+	flatten=0.8;
+	cavity=0.22;
+	nstars=4;
+	star_bright=1;
+	exposure=1;
+	shell=0;
+	pillars=0;
+	pillar_size=0.5;
+	asymmetry=0;
+	gas_expr=dust_expr=warp_expr=0;
+	gas_ok=dust_ok=warp_ok=ranges_valid=false;
+	grange[0]=drange[0]=wrange[0]=0;
+	grange[1]=drange[1]=wrange[1]=1;
+	cgas=Color(1.0,0.25,0.35,1);
+	ccore=Color(0.75,1.0,0.8,1);
+	creflect=Color(0.45,0.6,1.0,1);
 }
 
 //-------------------------------------------------------------
-// Nebula::adapt() adapt grid
+// Nebula::set_ref() move to the position in the galaxy
 //-------------------------------------------------------------
+void Nebula::set_ref()
+{
+	if(TheScene->far_pass()){
+		TheScene->translate(origin.x,origin.y,origin.z);
+		if(tilt)
+			TheScene->rotate(tilt,1,0,0);	// rotate about x
+		if(pitch)
+			TheScene->rotate(pitch,0,0,1);	// rotate about z
+	}
+}
+
+void Nebula::locate()
+{
+	set_ref();
+	TheScene->pushMatrix();
+	setMatrix();
+	set_point();
+	TheScene->popMatrix();
+	visit(&Object3D::locate);
+}
+
 void Nebula::adapt()
 {
-	DensityCloud::adapt();
+	set_ref();
+	Orbital::adapt();
 }
 
 //-------------------------------------------------------------
-// Nebula::render() render grid
+// Nebula::render() drawn by the galaxy after its own image, in the far
+// pass (Galaxy::render() calls render_object())
 //-------------------------------------------------------------
 void Nebula::render()
 {
-	DensityCloud::render();
+}
+
+int Nebula::selection_pass()
+{
+	clr_selected();
+	return 0;
+}
+
+int Nebula::adapt_pass()
+{
+	if(TheScene->far_pass())
+		set_selected();
+	else
+		clr_selected();
+	return selected();
+}
+
+int Nebula::render_pass()
+{
+	return adapt_pass();
+}
+
+//-------------------------------------------------------------
+// Nebula::init_view() view from outside, 3 radii from the center
+//-------------------------------------------------------------
+void Nebula::init_view()
+{
+	TheScene->gndlvl=0;
+	TheScene->minr=0.0;
+	TheScene->maxr=100*size;
+	TheScene->spoint=Point(0,0,0);
+	TheScene->hstride=1;
+	TheScene->zoom=1;
+	if(TheScene->changed_view()){
+		if(!TheScene->changed_position()){
+			TheScene->gstride=TheScene->vstride=0.05*size;
+			TheScene->radius=TheScene->height=2*size;
+			TheScene->phi=0;
+			TheScene->theta=0;
+		}
+		TheScene->view_tilt=0;
+		TheScene->view_angle=0;
+		TheScene->view_skew=0.0;
+		TheScene->heading=90;
+		TheScene->pitch=-90;
+	}
+}
+
+//-------------------------------------------------------------
+// Nebula::setProgram() nebula program and its uniforms
+//-------------------------------------------------------------
+bool Nebula::setProgram()
+{
+	char frag_shader[128]="nebula.frag";
+	char vert_shader[128]="nebula.vert";
+	// gas and dust noise expressions (NB_GAS, NB_DUST), as the dust of the
+	// galaxy (Galaxy::setVolumeProgram())
+	static char bad_expr[2*MAXSTR]="";  // expressions that didn't compile
+	char defs[2*MAXSTR+256]="";
+	char gexpr[MAXSTR]="", dexpr[MAXSTR]="", wexpr[MAXSTR]="";
+	noise_ranges();
+	sky_noise_nodes.reset();
+	bool use_gas=gas_expr && gas_ok;
+	if(use_gas)
+		gas_expr->visit(collect_sky_noise);
+	int ng=sky_noise_nodes.size;
+	use_gas=ng>0;
+	bool use_dust=dust_expr && dust_ok;
+	if(use_dust)
+		dust_expr->visit(collect_sky_noise);
+	int nd=sky_noise_nodes.size;
+	use_dust=nd>ng;
+	bool use_warp=warp_expr && warp_ok;
+	if(use_warp)
+		warp_expr->visit(collect_sky_noise);
+	int nn=sky_noise_nodes.size;
+	use_warp=nn>nd;
+	for(int i=0;i<nn;i++)
+		sky_noise_nodes[i]->id=i;
+	CurrentScope=&exprs;
+	CurrentScope->set_shader(1);
+	if(use_gas)
+		gas_expr->valueString(gexpr);
+	if(use_dust)
+		dust_expr->valueString(dexpr);
+	if(use_warp)
+		warp_expr->valueString(wexpr);
+	CurrentScope->set_shader(0);
+	if(nn>0)
+		sprintf(defs,"#define NVALS %d\n",nn);
+	if(use_gas)
+		sprintf(defs+strlen(defs),"#define NB_GAS %s\n",gexpr);
+	if(use_dust)
+		sprintf(defs+strlen(defs),"#define NB_DUST %s\n",dexpr);
+	if(use_warp)
+		sprintf(defs+strlen(defs),"#define NB_WARP %s\n",wexpr);
+	if(nn>0 && strcmp(defs,bad_expr)==0){ // the built in noise instead
+		defs[0]=0;
+		sky_noise_nodes.reset();
+		nn=0;
+	}
+	GLSLMgr::setDefString(defs);
+	GLSLMgr::loadProgram(vert_shader,frag_shader);
+	GLhandleARB program=GLSLMgr::programHandle();
+	if(!program && nn>0){
+		cout << "nebula: noise expression not usable in the shader: "<<gexpr<<" "<<dexpr<<" "<<wexpr<< endl;
+		strcpy(bad_expr,defs);
+		return setProgram();
+	}
+	if(!program){
+		cout << "Error building nebula program "<< endl;
+		return false;
+	}
+	GLSLVarMgr vars;
+	double seed=fmod(rseed*23.71+1.3,89.0);
+	int ns=(int)clamp(nstars,0,8);
+	vars.newFloatVar("nb_iR",(float)(1.0/size));
+	vars.newFloatVec("nb_shape",(float)gas,(float)(9*dust),(float)turbulence,(float)freq);
+	vars.newFloatVec("nb_view",(float)(1.5*exposure),0.75f,90.0f,(float)seed);
+	vars.newFloatVec("nb_light",(float)cavity,(float)star_bright,(float)ns,0.0f);
+	// envelope axes (the longest 1): flat or a column
+	double fl=clamp(flatten,0.2,4);
+	double ax=fl>1?1/fl:1, ay=fl>1?1:fl;
+	double asym=clamp(asymmetry,0,1);
+	vars.newFloatVec("nb_axes",(float)ax,(float)ay,(float)ax,(float)asym);
+	int npil=(int)clamp(pillars+0.5,0,5);
+	double hpix=TheScene->window_height>0?TheScene->window_height:500;
+	vars.newFloatVec("nb_shape2",(float)clamp(shell,0,1),(float)(RPD*TheScene->fov/hpix),(float)clamp(pillar_size,0,1),(float)npil);
+	vars.newFloatVec("nb_range",(float)grange[0],(float)grange[1],(float)drange[0],(float)drange[1]);
+	vars.newFloatVec("nb_range2",(float)wrange[0],(float)wrange[1],0.0f,0.0f);
+	Color *cols[3]={&cgas,&ccore,&creflect};
+	const char *cn[3]={"nb_cgas","nb_ccore","nb_crefl"};
+	for(int i=0;i<3;i++){
+		double a=clamp(cols[i]->alpha(),0,4);
+		vars.newFloatVec(cn[i],(float)(a*cols[i]->red()),(float)(a*cols[i]->green()),(float)(a*cols[i]->blue()));
+	}
+	vars.setProgram(program);
+	vars.loadVars();
+	if(nn>0){ // uniforms of the noise functions
+		CurrentScope=&exprs;
+		int pm=exprs.passmode();
+		exprs.set_passmode(2);
+		double nseed=TheNoise.rseed;
+		TheNoise.rseed=0;  // as exprValue()
+		for(int i=0;i<sky_noise_nodes.size;i++)
+			sky_noise_nodes[i]->setProgram();
+		TheNoise.rseed=nseed;
+		exprs.set_passmode(pm);
+	}
+	GLSLMgr::pass=0;
+	if(TheScene->inside_sky()||Raster.do_shaders)
+		GLSLMgr::setFBOReadWritePass();
+	else
+		GLSLMgr::setFBORenderPass();
+	GLSLMgr::loadVars();
+	GLSLMgr::setProgram();
+	// the stars inside: the brightest near the center, the others around
+	// it (fixed by the random seed)
+	float st[32];
+	unsigned int h=(unsigned int)(seed*7919.0)+12345u;
+	for(int i=0;i<8;i++){
+		double v[4];
+		for(int k=0;k<4;k++){
+			h=h*1664525u+1013904223u;
+			v[k]=((h>>8)&0xffff)/65535.0;
+		}
+		double r=i==0?0.08*v[0]:std::min((0.12+0.38*v[0])*std::max(star_scatter,0.0),1.3);
+		double z=2*v[1]-1, a=2*PI*v[2], sq=sqrt(1-z*z);
+		// (lopsided: toward the thin +x side)
+		st[i*4]=(float)((r*sq*cos(a)+0.45*asym)*ax);
+		st[i*4+1]=(float)(r*z*ay);
+		st[i*4+2]=(float)(r*sq*sin(a)*ax);
+		st[i*4+3]=(float)(i==0?1.0:0.15+0.5*v[3]);
+	}
+	glUniform4fvARB(glGetUniformLocationARB(program,"nb_stars[0]"),8,st);
+	// pillars: a few columns side by side, standing on the cavity wall of
+	// the brightest star and pointing at it. Their side: the thick side
+	// of a lopsided nebula, else a random one; a column: its long axis
+	float pl[20];
+	double m[3]={-1,0,0};
+	if(asym<0.05){
+		h=h*1664525u+1013904223u;
+		double a=2*PI*((h>>8)&0xffff)/65535.0;
+		m[0]=cos(a); m[2]=sin(a);
+	}
+	if(fl>1.3){ m[0]*=0.3; m[2]*=0.3; m[1]=-1; }
+	for(int i=0;i<5;i++){
+		double v[4];
+		for(int k=0;k<4;k++){
+			h=h*1664525u+1013904223u;
+			v[k]=((h>>8)&0xffff)/65535.0;
+		}
+		double d[3]={m[0]+0.9*(v[0]-0.5),m[1]+0.9*(v[1]-0.5),m[2]+0.9*(v[2]-0.5)};
+		double len=sqrt(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]);
+		for(int k=0;k<3;k++)
+			pl[i*4+k]=(float)(d[k]/len);
+		pl[i*4+3]=(float)(0.3+0.35*v[3]);
+	}
+	glUniform4fvARB(glGetUniformLocationARB(program,"nb_pil[0]"),5,pl);
+	return true;
+}
+
+//-------------------------------------------------------------
+// Nebula::render_object() draw the nebula (called with the matrix of the
+// galaxy set)
+//-------------------------------------------------------------
+void Nebula::render_object()
+{
+	if(!isEnabled() || !Render.draw_shaded())
+		return;
+	TheScene->pushMatrix();
+	TheScene->translate(origin.x,origin.y,origin.z);
+	if(tilt)
+		TheScene->rotate(tilt,1,0,0);
+	if(pitch)
+		TheScene->rotate(pitch,0,0,1);
+	TheScene->set_matrix(0);
+	if(setProgram()){
+		double eye[3];
+		StarTree::volume_quad(eye);
+	}
+	TheScene->popMatrix();
+}
+
+//-------------------------------------------------------------
+// Nebula::exprValue() value of a noise expression at p (noise coordinates)
+//-------------------------------------------------------------
+double Nebula::exprValue(TNode *expr, Point &p)
+{
+	if(!expr)
+		return 0;
+	Point ps=p.spherical();
+	TheNoise.theta=ps.x;
+	TheNoise.phi=ps.y;
+	Theta=ps.x;
+	Phi=ps.y;
+	Radius=ps.z;
+	CurrentScope=&exprs;
+	TheNoise.offset=TheNoise.scale=0.5;
+	Td.p=p;
+	Point pr=p+0.5;
+	TheNoise.set(pr);
+	INIT;
+	S0.p=Point(0,0,0);
+	double seed=TheNoise.rseed;
+	TheNoise.rseed=0;  // fixed: the shader must match
+	expr->eval();
+	TheNoise.rseed=seed;
+	return S0.s;
+}
+
+//-------------------------------------------------------------
+// Nebula::noise_ranges() value ranges of the noise expressions
+// - their 5..95% range over random points is mapped to 0..1 in the
+//   shader: amplitude and offset of an expression don't matter, its
+//   shape does
+//-------------------------------------------------------------
+void Nebula::noise_ranges()
+{
+	if(ranges_valid)
+		return;
+	ranges_valid=true;
+	TNode *ex[3]={gas_expr,dust_expr,warp_expr};
+	double *rg[3]={grange,drange,wrange};
+	bool *ok[3]={&gas_ok,&dust_ok,&warp_ok};
+	int pm=exprs.passmode();
+	exprs.set_passmode(2);
+	for(int n=0;n<3;n++){
+		*ok[n]=false;
+		rg[n][0]=0; rg[n][1]=1;
+		if(!ex[n])
+			continue;
+		std::vector<double> vals;
+		unsigned int h=777u+n*131u;
+		for(int i=0;i<600;i++){
+			double v[3];
+			for(int k=0;k<3;k++){
+				h=h*1664525u+1013904223u;
+				v[k]=((h>>8)&0xffff)/65535.0;
+			}
+			Point p(3*v[0],3*v[1],3*v[2]);
+			vals.push_back(exprValue(ex[n],p));
+		}
+		std::sort(vals.begin(),vals.end());
+		double lo=vals[vals.size()/20], hi=vals[vals.size()-1-vals.size()/20];
+		if(hi-lo>1e-6){
+			rg[n][0]=lo;
+			rg[n][1]=1.0/(hi-lo);
+			*ok[n]=true;
+		}
+	}
+	exprs.set_passmode(pm);
+}
+
+int Nebula::getNoiseExpr(const char *name, char *buff)
+{
+	buff[0]=0;
+	TNvar *var=exprs.getVar((char*)name);
+	if(!var)
+		return 0;
+	TNode *expr=var->getExprNode();
+	if(!expr)
+		expr=var->right;
+	expr->valueString(buff);
+	return 1;
+}
+
+void Nebula::setNoiseExpr(const char *name, char *expr)
+{
+	TNvar *var=exprs.getVar((char*)name);
+	if(!var)
+		var=addExprVar(name,expr);
+	else{
+		var->setExpr(expr);
+		var->applyExpr();
+	}
+	if(var){
+		var->eval();
+		if(!strcmp(name,"gas.expr"))
+			gas_expr=var->right;
+		else if(!strcmp(name,"warp.expr"))
+			warp_expr=var->right;
+		else
+			dust_expr=var->right;
+	}
+	ranges_valid=false;
+}
+
+//-------------------------------------------------------------
+// Nebula::randomize_type() settings of a kind of nebula, with random
+// variations (the Add menu: a different nebula each time)
+//  0 emission nebula (pink gas, bright core: Orion, Lagoon)
+//  1 star forming region with dust pillars (gold and blue: Eagle, Carina)
+//  2 reflection nebula (blue wisps around stars: Pleiades)
+//  3 shell (bubble or supernova remnant: thin filaments around a cavity)
+//  4 dark clouds in front of a faint red glow
+//-------------------------------------------------------------
+void Nebula::randomize_type(int kind)
+{
+	neb_defaults();
+	double r[12];
+	for(int i=0;i<12;i++)
+		r[i]=Rand();
+	char gx[256],dx[256];
+	double gs=1,go=7,ds=1.5,dord=6;  // noise start, orders
+	const char *gopt="GRADIENT", *dopt="GRADIENT|NABS";
+	flatten=0.6+0.4*r[0];
+	switch(kind){
+	default:
+	case 0:
+		gas=0.9+0.4*r[1]; dust=0.6+0.8*r[2]; turbulence=0.3+0.4*r[3]; freq=1.6+1.2*r[4];
+		cavity=0.15+0.15*r[5]; nstars=3+(int)(4*r[6]); star_bright=0.8+0.6*r[7];
+		pillars=r[11]<0.5?0:1+(int)(2*r[11]);
+		asymmetry=0.7*r[10];
+		cgas=Color(1.0,0.2+0.15*r[8],0.3+0.2*r[9],1);
+		ccore=Color(0.7+0.2*r[10],1.0,0.8,1);
+		creflect=Color(0.45,0.6,1.0,1);
+		break;
+	case 1:
+		gas=1.0+0.4*r[1]; dust=1.8+1.4*r[2]; turbulence=0.15+0.3*r[3]; freq=2.2+1.4*r[4];
+		cavity=0.32+0.2*r[5]; nstars=4+(int)(4*r[6]); star_bright=1.2+0.8*r[7];
+		pillars=2+(int)(3*r[11]); pillar_size=0.4+0.4*r[9];
+		asymmetry=0.3+0.6*r[10];
+		if(r[8]<0.4)
+			flatten=1.4+1.2*r[0]; // a column
+		cgas=Color(1.0,0.55+0.15*r[8],0.2+0.15*r[9],1);
+		ccore=Color(0.45,0.8+0.15*r[10],1.0,1);
+		creflect=Color(0.5,0.7,1.0,1);
+		exposure=1.2;
+		ds=1; dord=7;
+		break;
+	case 2:
+		gas=0.8+0.4*r[1]; dust=0.3+0.5*r[2]; turbulence=0.5+0.5*r[3]; freq=2.0+1.5*r[4];
+		cavity=0.08+0.1*r[5]; nstars=4+(int)(4*r[6]); star_bright=2.0+1.5*r[7];
+		cgas=Color(0.3+0.1*r[8],0.5+0.1*r[9],1.0,1);
+		ccore=Color(0.8,0.9,1.0,1);
+		creflect=Color(0.4,0.6,1.0,1);
+		exposure=1.3;
+		gopt="GRADIENT|NABS"; gs=1.5;
+		break;
+	case 3:
+		shell=0.75+0.25*r[11];
+		gas=1.1+0.5*r[1]; dust=0.1+0.3*r[2]; turbulence=0.2+0.3*r[3]; freq=3.0+2.0*r[4];
+		cavity=0.1; nstars=1+(int)(2*r[6]); star_bright=2.0+1.5*r[7];
+		flatten=0.8+0.2*r[0];
+		if(r[8]<0.5){
+			cgas=Color(1.0,0.3,0.25,1);
+			ccore=Color(0.3,0.9,1.0,1);
+		}
+		else{
+			cgas=Color(0.3,0.8,1.0,1);
+			ccore=Color(1.0,0.5,0.4,1);
+		}
+		creflect=Color(0.6,0.7,1.0,1);
+		exposure=1.5;
+		gopt="GRADIENT|NABS"; gs=2; go=7;
+		break;
+	case 4:
+		gas=0.6+0.3*r[1]; dust=2.5+1.5*r[2]; turbulence=0.3+0.4*r[3]; freq=1.8+1.2*r[4];
+		cavity=0.2+0.15*r[5]; nstars=1+(int)(3*r[6]); star_bright=0.8+0.6*r[7];
+		pillars=1+(int)(3*r[11]); pillar_size=0.5+0.4*r[9];
+		asymmetry=0.6*r[10];
+		cgas=Color(0.9,0.15+0.1*r[8],0.15+0.1*r[9],1);
+		ccore=Color(1.0,0.75,0.6,1);
+		creflect=Color(0.5,0.6,1.0,1);
+		exposure=1.5;
+		ds=0.5; dord=7;
+		break;
+	}
+	sprintf(gx,"noise(%s,%g,%g,0.5,0.5,2)",gopt,gs,go);
+	sprintf(dx,"noise(%s,%g,%g,0.5,0.5,2)",dopt,ds,dord);
+	setNoiseExpr("gas.expr",gx);
+	setNoiseExpr("dust.expr",dx);
+	setNoiseExpr("warp.expr",(char*)def_warp_expr);
+	star_scatter=0.7+0.8*r[10];
+}
+
+//-------------------------------------------------------------
+// Nebula::set_vars() / get_vars() saved settings
+//-------------------------------------------------------------
+void Nebula::set_vars()
+{
+	Orbital::set_vars();
+	Nebula d(1.0);
+	exprs.set_var("origin",origin/LY,origin.length()>0);
+	VSET("gas",gas,d.gas);
+	VSET("dust",dust,d.dust);
+	VSET("turbulence",turbulence,d.turbulence);
+	VSET("detail",freq,d.freq);
+	VSET("flatten",flatten,d.flatten);
+	VSET("cavity",cavity,d.cavity);
+	VSET("stars",(double)nstars,(double)d.nstars);
+	VSET("stars.brightness",star_bright,d.star_bright);
+	VSET("exposure",exposure,d.exposure);
+	VSET("shell",shell,d.shell);
+	VSET("pillars",pillars,d.pillars);
+	VSET("pillars.size",pillar_size,d.pillar_size);
+	VSET("stars.scatter",star_scatter,d.star_scatter);
+	VSET("asymmetry",asymmetry,d.asymmetry);
+	CSET("color.gas",cgas,d.cgas);
+	CSET("color.core",ccore,d.ccore);
+	CSET("color.reflection",creflect,d.creflect);
+}
+
+void Nebula::get_vars()
+{
+	Orbital::get_vars();
+	if(exprs.get_local("origin",Td))
+		origin=(Td.p)*LY;
+	Nebula d(1.0);
+	VGET("gas",gas,d.gas);
+	VGET("dust",dust,d.dust);
+	VGET("turbulence",turbulence,d.turbulence);
+	VGET("detail",freq,d.freq);
+	VGET("flatten",flatten,d.flatten);
+	VGET("cavity",cavity,d.cavity);
+	double ns;
+	VGET("stars",ns,(double)d.nstars);
+	nstars=(int)(ns+0.5);
+	VGET("stars.brightness",star_bright,d.star_bright);
+	VGET("exposure",exposure,d.exposure);
+	CGET("color.gas",cgas,d.cgas);
+	CGET("color.core",ccore,d.ccore);
+	CGET("color.reflection",creflect,d.creflect);
+	VGET("shell",shell,d.shell);
+	VGET("pillars",pillars,d.pillars);
+	VGET("pillars.size",pillar_size,d.pillar_size);
+	VGET("stars.scatter",star_scatter,d.star_scatter);
+	VGET("asymmetry",asymmetry,d.asymmetry);
+	// noise expressions
+	CurrentScope=&exprs;
+	TNvar *var=exprs.getVar((char*)"gas.expr");
+	if(!var){
+		var=addExprVar("gas.expr",def_gas_expr);
+		if(var)
+			var->eval();
+	}
+	gas_expr=var?var->right:0;
+	var=exprs.getVar((char*)"dust.expr");
+	if(!var){
+		var=addExprVar("dust.expr",def_dust_expr);
+		if(var)
+			var->eval();
+	}
+	dust_expr=var?var->right:0;
+	var=exprs.getVar((char*)"warp.expr");
+	if(!var){
+		var=addExprVar("warp.expr",def_warp_expr);
+		if(var)
+			var->eval();
+	}
+	warp_expr=var?var->right:0;
+	ranges_valid=false;
+}
+
+//-------------------------------------------------------------
+// Nebula::getInstance() a new nebula made from the Add menu: this one,
+// with a random seed (a different shape each time)
+//-------------------------------------------------------------
+NodeIF *Nebula::getInstance()
+{
+	setRseed(Rand());
+	randomize_type((int)(5*Rand())%5);
+	return this;
+}
+
+void Nebula::save(FILE *fp)
+{
+	fprintf(fp,"%s%s",tabs,name());
+	fprintf(fp,"(%g) {\n",size/LY);
+	inc_tabs();
+	set_vars();
+	exprs.save(fp);
+	ObjectNode::save(fp);
+	dec_tabs();
+	fprintf(fp,"%s}\n",tabs);
 }
 
 //************************************************************
@@ -1603,11 +2162,6 @@ void Galaxy::setStarTexture(int id,char *name){
 //-------------------------------------------------------------
 // night sky dust in the pixel shader: dust.expr's noise nodes
 //-------------------------------------------------------------
-static Array<TNnoise*> sky_noise_nodes;
-static void collect_sky_noise(TNode *n){
-	if(n->typeValue()==ID_NOISE)
-		sky_noise_nodes.add((TNnoise*)n);
-}
 
 //-------------------------------------------------------------
 // Galaxy::setProgram() set shader program
@@ -1825,6 +2379,12 @@ void Galaxy::render()
 {
 	if(TheScene->far_pass() && isEnabled() && included()){
 		render_object(); // also highlights the selected star
+		// its nebulae, over the galaxy image (the matrix is the galaxy's)
+		for(int i=0;i<children.size;i++){
+			Object3D *obj=children[i];
+			if(obj->type()==ID_NEBULA)
+				((Nebula*)obj)->render_object();
+		}
 	}
 	else
 		Orbital::render(); // render children

@@ -106,6 +106,10 @@ int UniverseModel::setPrototype(NodeIF *parent, NodeIF *child)
 		f=1000*LY;
 		((System*)child)->origin=Point(f*SRand(),0.01*f*SRand(),0.1*f*SRand());
 		break;
+	case TN_NEBULA: // somewhere in the disk of the galaxy
+		f=0.25*psize;
+		((Nebula*)child)->origin=Point(f*SRand(),0.01*f*SRand(),f*SRand());
+		break;
 	case TN_PLANET:
 		if(!dropping()){
 			((Planetoid*)child)->orbit_radius=psize*(50+10*SRand());
@@ -176,6 +180,9 @@ int UniverseModel::getPrototype(int type,char *tmp)
 		break;
 	case TN_SYSTEM:
 		sprintf(tmp,"System(1000) {Star(0.5) {Corona(4){}}}\n");
+		break;
+	case TN_NEBULA:
+		sprintf(tmp,"Nebula(100) {}\n");
 		break;
 	case TN_STAR:
 		sprintf(tmp,"Star(1) {Surface{terrain=0;}Halo(1.01){}Corona(1.1){}Corona(4){}}\n");
@@ -305,6 +312,8 @@ ModelSym* UniverseModel::getObjectSymbol(int type){
 		return new ModelSym("Galaxy",type);
 	case TN_SYSTEM:
 		return new ModelSym("System",type);
+	case TN_NEBULA:
+		return new ModelSym("Nebula",type);
 	case TN_STAR:
 		return new ModelSym("Star",type);
 	case TN_ASTEROID:
@@ -592,13 +601,16 @@ int UniverseModel::getAddList(NodeIF *obj,LinkedList<ModelSym*>&list)
 		list.add(getObjectSymbol(TN_GALAXY));
 		break;
 	case TN_GALAXY:
-		if(obj->expanded() )
+		if(obj->expanded() ){
 			list.add(getObjectSymbol(TN_SYSTEM));
+			list.add(getObjectSymbol(TN_NEBULA));
+		}
 		else if(obj->hasChildren())
 			list.add(getObjectSymbol(TN_GALAXY));
 		else{
 			list.add(getObjectSymbol(TN_GALAXY));
 			list.add(getObjectSymbol(TN_SYSTEM));
+			list.add(getObjectSymbol(TN_NEBULA));
 		}
 		break;
 	case TN_SYSTEM:
@@ -832,6 +844,9 @@ void UniverseModel::setType(NodeIF *node)
 			break;
 		case ID_SYSTEM:
 			node->setFlag(TN_SYSTEM);
+			break;
+		case ID_NEBULA:
+			node->setFlag(TN_NEBULA);
 			break;
 		case ID_STAR:
 			node->setFlag(TN_STAR);

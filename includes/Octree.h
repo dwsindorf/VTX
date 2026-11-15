@@ -344,6 +344,7 @@ public:
 	void volume_model(GalaxyModel &g); // gv + type defaults + shape controls
 	void set_volume_vars(class GLSLVarMgr &vars);
 	void render_volume();
+	static bool volume_quad(double eye[3]); // screen quad with the rays of the current matrix
 	double vol_eye[3];    // eye of the last render_volume() (galaxy coordinates)
 	unsigned int vstars_list; // star catalog of the outside view (display list)
 	int    vstars_n;

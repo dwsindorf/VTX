@@ -40,6 +40,7 @@ SRC_FILES        = \
 			 VtxFunctDialog.cpp \
 			 VtxFunctMgr.cpp \
              VtxGalaxyTabs.cpp \
+             VtxNebulaTabs.cpp \
              VtxGlossTabs.cpp \
              VtxHardnessTabs.cpp \
 			 VtxImageWindow.cpp \

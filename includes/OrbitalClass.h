@@ -235,20 +235,62 @@ public:
 //************************************************************
 // Nebula class
 //************************************************************
-class Nebula : public DensityCloud
+class Nebula : public Orbital
 {
-protected:
-    static DensityTree _defaults;
 public:
+	// model (Shaders/nebula.frag); lengths are fractions of the radius
+	double gas;          // gas density
+	double dust;         // dust amount
+	double turbulence;   // how much the clouds are drawn out into filaments
+	double freq;       // noise frequency (features across the radius)
+	double flatten;      // height/width (<1 flat, >1 a column)
+	double asymmetry;    // 0 symmetric .. 1 lopsided: the stars toward one side, their cavity open
+	double cavity;       // radius of the cavities around the stars
+	int    nstars;       // stars inside (0..8)
+	double star_bright;  // their brightness
+	double exposure;     // gain of the tone map
+	double shell;        // 0: a cloud .. 1: a hollow shell (bubble, remnant)
+	double pillars;      // dust pillars in the cavity of the brightest star: number (0..5)
+	double pillar_size;  // their thickness (0..1)
+	// editable noise (gas.expr, dust.expr): where the gas and the dust
+	// clouds are; compiled into the shader. Only the shape matters: the
+	// value range is normalized (measured by noise_ranges())
+	static const char *def_gas_expr;
+	static const char *def_dust_expr;
+	static const char *def_warp_expr; // warp.expr: the noise that bends the clouds (turbulence)
+	TNode *gas_expr;
+	TNode *dust_expr;
+	TNode *warp_expr;
+	double grange[2], drange[2], wrange[2]; // low value, 1/(high-low)
+	bool   gas_ok, dust_ok, warp_ok, ranges_valid;
+	double star_scatter; // how far apart the stars are (1: default)
+	double exprValue(TNode *expr, Point &p);
+	void noise_ranges();
+	int  getNoiseExpr(const char *name, char *buff);
+	void setNoiseExpr(const char *name, char *expr);
+	void randomize_type(int kind);
+	Color  cgas, ccore, creflect; // alpha: brightness
+
 	Nebula(Orbital *m, double s);
 	Nebula(double s);
 	~Nebula();
+	void neb_defaults();
 	const char *name()				{ return "Nebula";}
 	int  type()						{ return ID_NEBULA;}
-	DensityTree *defaults() 		{ return &_defaults;}
-	void  init();
-	void render();
+	void set_ref();
+	void locate();
 	void adapt();
+	void render();
+	void render_object();
+	bool setProgram();
+	void init_view();
+	int selection_pass();
+	int adapt_pass();
+	int render_pass();
+	void set_vars();
+	void get_vars();
+	void save(FILE *);
+	NodeIF *getInstance();
 };
 
 //************************************************************

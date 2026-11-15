@@ -43,6 +43,7 @@
 #include "VtxSnowTabs.h"
 #include "VtxSystemTabs.h"
 #include "VtxGalaxyTabs.h"
+#include "VtxNebulaTabs.h"
 #include "VtxFractalTabs.h"
 #include "VtxErodeTabs.h"
 #include "VtxHaloTabs.h"
@@ -169,6 +170,7 @@ bool VtxSceneDialog::Create( wxWindow* parent,
 	SET_TABS_OBJECT(TN_SNOW,VtxSnowTabs)
 	SET_TABS_OBJECT(TN_SYSTEM,VtxSystemTabs)
 	SET_TABS_OBJECT(TN_GALAXY,VtxGalaxyTabs)
+	SET_TABS_OBJECT(TN_NEBULA,VtxNebulaTabs)
 	SET_TABS_OBJECT(TN_FCHNL,VtxFractalTabs)
 	SET_TABS_OBJECT(TN_ERODE,VtxErodeTabs)
 
