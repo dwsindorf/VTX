@@ -3,80 +3,43 @@ Scene() {
 		view=SURFACE;
 		phi=-6.18648;
 		theta=109.349;
-		height=26.6714 ft;
+		height=30.1481 ft;
 		gndlvl=-73031.9 ft;
-		time=2.0356e+06;
-		vstride=1;
+		time=2.5544e+06;
+		vstride=0.02;
 		hstride=1;
 		astride=1;
-		zoom=1;
-		minh=9.4697e-10;
-		heading=-2;
-		tilt=7;
-		angle=3;
-		fov=35;
-		gstride=586570;
-		viewobj=Universe.1.Galaxy.1.System.1.Planet.1;
-	}
-	View{
-		time=2.5134e+06;
-		delt=2000;
-	}
-	View{
-		height=30.1481 ft;
-		time=2.5254e+06;
+		zoom=0.002;
+		minh=5.68182e-10;
+		minr=0.00198617;
 		heading=-3;
 		tilt=4;
 		angle=6;
-		vstride=0.02;
-		zoom=0.002;
-		minh=5.68182e-10;
-		radius=0.00198617;
-	}
-	View{
-		time=2.5544e+06;
-		minr=0.00198617;
+		fov=35;
+		gstride=586570;
+		viewobj=Universe.1.Galaxy.1.System.1.Planet.1;
 	}
 	Universe {
 		Galaxy(50000) {
 			center.bias=0.875;
 			center.radius=0.5;
-			color.bias=0.30556;
-			color.mix=0.25;
 			density=2;
-			diffusion=4;
 			far.distance=1.70103e+09;
+			galaxy.type=1;
 			gradient=0;
 			name="MilkyWay";
 			near.size=3;
 			noise.cutoff=-0.08332;
-			noise.vertical=0.34722;
 			nova.density=0.05;
 			nova.size=1;
 			radius=1;
 			radius.outer=1;
 			resolution=4;
-			scatter=3.6112;
 			sky.band=0.5;
-			sky.exposure=1;
 			sky.stars=20;
 			twist.radius=1.2;
 			twist.rotation=2.13402;
 			variability=2.61113;
-			noise.expr=noise(GRADIENT|NLOD|SQR,2,7,1,0.2,2,1,1,0,0)+0.5*noise(GRADIENT|NABS|NLOD|SQR|UNS,13,5,-0.78,0.5,2,1,1,0,0);
-			color.expr=pow(DENSITY,3)-RADIUS+noise(GRADIENT|NABS|SCALE|SQR|UNS,0,4,0.15,0.5,2.4,0.73,1,0,-0.5);
-			color.list=Colors(
-				Color(0.00,0.12,1.00,0.00),
-				Color(0.25,0.56,0.62),
-				Color(0.96,0.67,0.57),
-				Color(0.20,0.27,0.37),
-				Color(0.52,0.42,0.42),
-				Color(0.62,0.20,0.07,0.37),
-				Color(0.97,0.80,0.70,0.52),
-				Color(1.00,0.97,0.76),
-				Color(1.00,0.97,0.82),
-				Color(1.00,1.00,1.00)
-				);
 			dust.expr=noise(GRADIENT|NABS,1,6,0.5,0.5,2,1,4,0,0,1e-06);
 			milkyway.expr=DENSITY*(1+noise(GRADIENT,0,5,0.5,0.5,2,1,4,0,0,1e-06));
 			System(1000) {
