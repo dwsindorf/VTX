@@ -136,13 +136,11 @@ vec4 milkyway(vec3 d, vec2 uv){
 #ifdef SKY_DUST
             float dust=dt.g>1e-3?dt.g*sky_dust(d,dm,dm*pix*2.0):0.0;
             if(sky_p3.w>0.5 && dt.g>1e-3){
-                // samples from the galaxy model (as its dust: the lanes are
-                // partly smooth). One cloud value stands for the whole
-                // distance step, which is long far away: a single fine
-                // sample left holes the light shone through, so most of it
-                // is the clouds at the scale of the step
-                // (easing to the fine clouds alone farther into the disk:
-                // the detailed dust of the sky seen from within)
+                // dust as in the galaxy model (its lanes are partly smooth).
+                // One cloud value stands for the whole distance step, which
+                // is long far away: mostly the clouds at the scale of the
+                // step, easing to the fine clouds alone farther into the
+                // disk (the detailed dust of the sky seen from within)
                 float cs=sky_dust(d,dm,max(0.3*dd,dm*pix*2.0));
                 float cf=dust/dt.g;
                 float c=mix(0.65*cs+0.35*cf,cf,clamp(sky_p3.w-1.0,0.0,1.0));

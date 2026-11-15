@@ -550,8 +550,7 @@ void VtxGalaxyTabs::AddShapeTab(wxWindow *panel){
     wxBoxSizer *boxSizer = new wxBoxSizer(wxVERTICAL);
 	topSizer->Add(boxSizer, 0, wxALIGN_CENTER_HORIZONTAL|wxALL, 5);
 
-	// presets: the shape settings for the octree (inside views) and the
-	// galaxy type of the volumetric model (outside view)
+	// presets: the galaxy type and its shape settings
 	wxBoxSizer* dflt_shapes = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Default Shape"));
 	struct { int id; const char *label; const char *tip; } btns[8]={
 		{ID_SPIRAL,"Spiral","Spiral: round bulge, two grand design arms"},

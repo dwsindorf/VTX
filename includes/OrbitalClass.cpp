@@ -1452,9 +1452,8 @@ int Galaxy::selection_pass()
 {
     clr_selected();
 
-    // stars are pickable from inside or outside the galaxy: from outside
-    // (or beyond fgfar) a pick lands on the nearest star cell's center
-    // (see StarNode::brightest())
+    // stars are pickable from inside or outside the galaxy (the star
+    // catalogs: see StarTree::select())
     if(TheScene->far_pass()){
      	if(TheScene->containsViewobj(this))
         	set_selected();
@@ -1842,8 +1841,8 @@ void Galaxy::render_object()
 	setMatrix();
 	StarTree *stars=(StarTree *)tree;
 
-	// inside the star disk: night sky (milky way + star catalog) instead
-	// of the octree cell sprites (see StarTree::update_sky())
+	// inside the star disk: night sky (milky way + star catalog, see
+	// StarTree::update_sky()); outside: the volumetric model
 	stars->make_current();
 	stars->scale();
 	bool sky=Render.draw_shaded() && stars->update_sky();
@@ -2060,10 +2059,9 @@ void Galaxy::set_vars()
 	DensityCloud::set_vars();
 	StarTree *tree_mgr=(StarTree*)tree;
 	StarTree *tree_defs=(StarTree*)defaults();
-	// settings only the removed cell sprite mode used (its star density
-	// noise and distribution, cell shape, color expression and palette):
-	// not saved any more. They are still read from old files and kept for
-	// the Nebula class, which shares DensityCloud
+	// DensityCloud settings a galaxy doesn't use (density noise and
+	// distribution, cell shape, color expression and palette: the Nebula
+	// class does): not saved; read from files that have them
 	exprs.set_var("scatter",tree_mgr->dispersion,0);
 	exprs.set_var("diffusion",tree_mgr->diffusion,0);
 	exprs.set_var("radius.inner",tree_mgr->inner_radius,0);

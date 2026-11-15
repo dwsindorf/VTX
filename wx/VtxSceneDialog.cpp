@@ -471,7 +471,11 @@ void VtxSceneDialog::OnTreeSelect(wxTreeEvent&event){
 	if(rebuilding)
 		return;
 	setSelected(event.GetItem());
+	if(!selectedId.IsOk())
+		return;
 	TreeDataNode *node=(TreeDataNode*)treepanel->GetItemData(selectedId);
+	if(!node)
+		return;
 	setTabs(node->tnode);
 	setTitle();
 }
@@ -910,7 +914,11 @@ void VtxSceneDialog::rebuildObjectTree(){
 	rebuilding=false;
 	selected=root;
 	currentTabs=-1;
-	//cout<<"rebuildObjectTree 1"<<endl;
+	// the remembered item was deleted with the old tree: start from the
+	// root (the caller selects the view object, if the scene has one: a
+	// global view from the Universe has none)
+	selectedId=itemId;
+	treepanel->Expand(itemId);
 	treepanel->SelectItem(selectedId);
 	//cout<<"rebuildObjectTree 2"<<endl;
 
@@ -970,7 +978,11 @@ void VtxSceneDialog::selectObject(NodeIF *n){
 }
 
 void VtxSceneDialog::setSelected(wxTreeItemId id){
+	if(!id.IsOk())
+		return;
 	TreeDataNode *tdnode=(TreeDataNode*)treepanel->GetItemData(id);
+	if(!tdnode)
+		return;
 	TreeNode  *tnode=tdnode->tnode;
 	NodeIF *node=tnode->node;
 #ifdef DEBUG_TREE_ACTIONS
