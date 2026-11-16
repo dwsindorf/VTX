@@ -17,8 +17,11 @@ uniform vec4 nb_light;     // cavity radius, star brightness, stars, 0
 uniform vec4 nb_axes;      // axis lengths x,y,z of the envelope (the longest 1), asymmetry
 uniform vec4 nb_pil[5];    // pillars: direction from the brightest star, tip distance (x cavity radius)
 uniform vec4 nb_stars[8];  // position (normalized), luminosity
-uniform vec4 nb_range;
-uniform vec4 nb_range2;    // warp noise: low, 1/(high-low)     // gas noise: low, 1/(high-low); dust noise: the same
+uniform vec4 nb_view2;     // star size, color saturation, shells (rings), their sharpness (0..1)
+// value distributions of the noise expressions (gas, dust, warp): 9 values
+// each, at equal shares of the values (0, 1/8 .. 1)
+uniform vec3 nb_nlod;       // gas, dust, warp noise: 1 with NLOD (all orders at any distance)
+uniform float nb_cdf[216];  // 3 expressions x 8 levels of detail x 9 values
 uniform vec3 nb_cgas;
 uniform vec3 nb_ccore;
 uniform vec3 nb_crefl;
@@ -106,20 +109,44 @@ vec3 v1;
 uniform float freqmip;
 #define DENSITY Constants1.z
 #include "noise_funcs.h"
+// noise value -> its rank among the values of the expression (0..1)
+// - whatever the expression, its ranks are spread evenly: the same share
+//   of the nebula gets each level, so changing its orders, amplitude or
+//   offset changes the shapes, not the amount or the brightness
+float nb_rank1(float v, int b){
+    if(v<=nb_cdf[b])
+        return 0.0;
+    for(int i=1;i<9;i++){
+        float hi=nb_cdf[b+i];
+        if(v<hi){
+            float lo=nb_cdf[b+i-1];
+            return (float(i-1)+(v-lo)/max(hi-lo,1e-9))/8.0;
+        }
+    }
+    return 1.0;
+}
+// e: expression (0 gas, 1 dust, 2 warp); the distribution for the level of
+// detail of the last noise point (Vertex1.w: levels 1.5 apart)
+float nb_rank(float v, int e){
+    float t=clamp(Vertex1.w/1.5,0.0,7.0);
+    int l0=int(t);
+    int l1=l0<7?l0+1:7;
+    return mix(nb_rank1(v,(e*8+l0)*9),nb_rank1(v,(e*8+l1)*9),t-float(l0));
+}
 // noise point for q (normalized, warped): two noise units to the radius
 // at detail 2
-void nb_noise_point(vec3 q, float off){
+void nb_noise_point(vec3 q, float off, float nlod){
     float s=nb_shape.w;
     // (2 pixels, or the sample spacing along the ray: noise units)
-    float foot=max(max(EyeDist*nb_shape2.y*2.0,0.35*StepLen)*s/NB_FIT,1e-6);
-    Vertex1=vec4(q*s+0.5+off,log2(0.5/foot));
+    float foot=max(max(EyeDist*nb_shape2.y*2.0,0.12*StepLen)*s/NB_FIT,1e-6);
+    Vertex1=vec4(q*s+0.5+off,nlod>0.5?30.0:log2(0.5/foot));
     v1=Vertex1.xyz;
     Constants1=vec4(0.0);
 }
 // noise point of the warp: one noise unit to the radius of the model
 void nb_warp_point(vec3 p, float off){
     float foot=max(max(EyeDist*nb_shape2.y*2.0,0.35*StepLen)/NB_FIT,1e-6);
-    Vertex1=vec4(p+0.5+off,log2(0.5/foot));
+    Vertex1=vec4(p+0.5+off,nb_nlod.z>0.5?30.0:log2(0.5/foot));
     v1=Vertex1.xyz;
     Constants1=vec4(0.0);
 }
@@ -139,6 +166,8 @@ float G_envd;   // dust envelope (reaches farther out)
 float G_edge;   // fade at the bounds
 float G_flux0;  // light of the brightest star (unshadowed)
 float G_flux;   // light of the other stars
+float G_white;  // shell: 1 at the inner edge of a ring .. 0 outward
+float G_env0;   // envelope without the shell
 float G_cav;    // 0 in the cavities .. 1 outside (pillars count as outside)
 
 // gas density at p (normalized). full: with the filaments (the samples of
@@ -161,7 +190,7 @@ float nb_gas(vec3 p, bool full){
     w.y=vec4(NB_WARP).x;
     nb_warp_point(p,0.31*seed+27.1);
     w.z=vec4(NB_WARP).x;
-    w=clamp((w-nb_range2.x)*nb_range2.y,0.0,1.0)*2.0-1.0;
+    w=vec3(nb_rank(w.x,2),nb_rank(w.y,2),nb_rank(w.z,2))*2.0-1.0;
 #else
     vec3 w=vec3(nb_snoise(p*0.9+seed),nb_snoise(p*0.9+seed+13.7),nb_snoise(p*0.9+seed+27.1));
 #endif
@@ -175,14 +204,50 @@ float nb_gas(vec3 p, bool full){
     float envd=1.0-smoothstep(0.45,1.0,r);
     envd*=edge;
     G_q=q; G_w=w; G_envd=envd; G_edge=edge;
-    G_env=0.0; G_flux0=0.0; G_flux=0.0; G_cav=1.0;
+    G_env=0.0; G_flux0=0.0; G_flux=0.0; G_cav=1.0; G_white=0.0; G_env0=0.0;
     if(envd<=0.0)
         return 0.0;
     // shell: the gas in a thin layer around a cavity (bubble, remnant)
+    G_env0=env*edge;
     float sh=nb_shape2.x;
     if(sh>0.0){
-        float d=(r-0.62)/0.13;
-        env=mix(env,1.8*exp(-d*d)*(1.0-smoothstep(0.8,0.98,r)),sh);
+        // one or more concentric shells, each a little out of round; the
+        // inner ones are closer to the star: brighter, toward the core color
+        // concentric cylinders around the vertical (y) axis, open at both
+        // ends: seen down the axis, rings with a clear view through the
+        // middle; from the side, a band. Their radius: the distance from
+        // the axis; their length: the Height of the nebula
+        float rc=length(q.xz)/nb_axes.x*r/max(length(q/nb_axes.xyz),1e-4);
+        // the star threw most of its gas out along the axis: what is left is
+        // a dense belt around its waist, and thin lobes that open out along
+        // the axis (a tall shell: an hourglass from the side)
+        float hh=0.5*nb_axes.y;
+        float ya=abs(q.y)/hh;
+        float tall=smoothstep(0.7,1.4,nb_axes.y);
+        float rw=rc/(1.0+tall*ya*ya);
+        // rings: each starts at a sharp inner edge, where it is brightest
+        // and whitish, and fades outward into the gas color; clear inside
+        // the innermost one
+        int nr=int(clamp(nb_view2.z,1.0,4.0)+0.5);
+        float sp=nr>1?0.46/float(nr):0.38;   // spacing
+        float shl=0.0, wh=0.0;
+        for(int k=0;k<4;k++){
+            if(k>=nr)
+                break;
+            float rk=0.3+sp*float(k);
+            float rr=rw*(1.0+0.07*nb_snoise(p*1.5+seed*1.3+7.3*float(k))); // a little out of round
+            float x=(rr-rk)/sp;
+            float ew=mix(0.4,0.03,nb_view2.w), dk=mix(1.3,5.0,nb_view2.w); // inner edge, fade outward
+            float pk=smoothstep(-ew,0.0,x)*exp(-dk*max(x,0.0));
+            if(pk>shl){
+                shl=pk;
+                wh=smoothstep(-ew,0.0,x)*exp(-2.0*dk*max(x,0.0));
+            }
+        }
+        G_white=wh*sh;
+        shl*=1.0-smoothstep(mix(0.6,0.75,tall),1.0,ya);
+        shl*=mix(1.0,0.4,tall*smoothstep(0.1,0.7,ya)); // (thin lobes)
+        env=mix(env,1.8*min(shl,1.2)*(1.0-smoothstep(0.8,0.98,rc)),sh);
     }
     env*=edge;
     G_env=env;
@@ -230,16 +295,17 @@ float nb_gas(vec3 p, bool full){
     G_cav=max(cav,pil);
     // clouds
 #ifdef NB_GAS
-    nb_noise_point(q,0.37*seed);
-    float big=1.5*clamp((vec4(NB_GAS).x-nb_range.x)*nb_range.y,0.0,1.0);
+    nb_noise_point(q,0.37*seed,nb_nlod.x);
+    float big=1.5*nb_rank(vec4(NB_GAS).x,0);
 #else
     float big=clamp(0.55+0.9*nb_fbm(q,f,vec3(seed*1.7),4),0.0,1.5);
 #endif
+    big=mix(big,1.0,0.2*nb_shape2.x); // (shell: more even rings)
     float gas=1.1*big*big;
     if(full){ // sheets and filaments
         float n2=nb_fbm(q,f*1.7,seed*3.1+0.5*w,4);
         float ridge=clamp(1.0-2.2*abs(n2),0.0,1.0);
-        gas+=ridge*ridge*big;
+        gas+=(1.0-0.3*nb_shape2.x)*ridge*ridge*big;
     }
     // the cavity is clear; its wall is dense (the gas swept out of it)
     float wall=4.0*cav*(1.0-cav);
@@ -258,18 +324,20 @@ vec3 nebula(vec3 p){
         return vec3(0.0);
     vec3 q=G_q, w=G_w;
     float edge=G_edge, env=G_env, cav=G_cav;
+    float white=G_white, env0=G_env0;
     float flux0=G_flux0*nb_light.y, flux=G_flux*nb_light.y;
     float seed=nb_view.w;
     float f=nb_shape.w;
     // dust clouds of their own, besides the dust in the gas
 #ifdef NB_DUST
-    nb_noise_point(q+0.2*w,0.53*seed+7.1);
-    float dc=smoothstep(0.4,0.75,clamp((vec4(NB_DUST).x-nb_range.z)*nb_range.w,0.0,1.0));
+    nb_noise_point(q+0.2*w,0.53*seed+7.1,nb_nlod.y);
+    float dc=smoothstep(0.55,0.9,nb_rank(vec4(NB_DUST).x,1));
 #else
     float dn=nb_fbm(q,f*1.5,seed*5.3+0.4*w,3);
     float dc=smoothstep(0.08,0.45,dn);
 #endif
-    Dust=nb_shape.y*(0.22*gas+0.5*envd*dc*cav);
+    float thin=mix(1.0,0.12,nb_shape2.x); // (a shell is thin gas: translucent)
+    Dust=nb_shape.y*(0.22*thin*gas+0.5*envd*dc*cav);
     // light of the brightest star that reaches p: through the gas between
     float Ts=1.0;
     int ns=int(nb_light.z+0.5);
@@ -282,7 +350,7 @@ vec3 nebula(vec3 p){
         float tau=0.0;
         for(int i=0;i<NSH;i++)
             tau+=nb_gas(p+NB_FIT*sv*((float(i)+0.6)/float(NSH)),false);
-        Ts=exp(-0.22*nb_shape.y*tau*len/float(NSH));
+        Ts=exp(-0.22*thin*nb_shape.y*tau*len/float(NSH));
         StepLen=sl; EyeDist=ed;
     }
     // the gas glows where it is lit: toward the core color where the light
@@ -291,11 +359,14 @@ vec3 nebula(vec3 p){
     float lit=(flux0+0.35*flux)*Ts+0.03; // (the other stars: about the same shadows)
     float hot=smoothstep(5.0,35.0,(flux0+0.35*flux)*Ts);
     vec3 cg=mix(nb_cgas*nb_cgas,nb_cgas,smoothstep(0.3,5.0,lit));
-    vec3 L=gas*lit*mix(cg,nb_ccore,hot)*0.6;
+    // (shell: the inner edge of each ring whitish and brighter)
+    vec3 cl=mix(mix(cg,nb_ccore,hot),nb_crefl,white); // (the Reflect color)
+    vec3 L=gas*lit*cl*0.6*(1.0+2.5*white);
     // star light scattered by the dust
     L+=Dust*min((flux0+0.35*flux)*Ts,50.0)*nb_crefl*0.03;
     // the thin hot gas left in the cavity
-    L+=(1.0-cav)*env*min(flux0,40.0)*nb_ccore*0.012;
+    // (shell: fainter, the view through the middle stays clear)
+    L+=(1.0-cav)*env0*min(flux0,12.0)*nb_ccore*0.03*(1.0-0.75*nb_shape2.x);
     // (per unit of the bounds: the model is NB_FIT of them across)
     Dust/=NB_FIT;
     return L/NB_FIT;
@@ -366,12 +437,16 @@ void main(void) {
         if(k>=ns || ts[k]<=tnear)
             continue;
         vec3 sp=NB_FIT*nb_stars[k].xyz-o;
+        float ss=max(nb_view2.x*nb_view2.x,1e-3); // (size^2)
         float b2=max(dot(sp,sp)-ts[k]*ts[k],0.0);
-        L+=Ts[k]*nb_stars[k].w*min(nb_light.y,1.5)*vec3(0.85,0.92,1.0)*(1.2e-4/(b2+2e-5)+4e-4/(b2+4e-4)*(1.0-smoothstep(0.0,0.006,b2)));
+        L+=Ts[k]*nb_stars[k].w*min(nb_light.y,1.5)*vec3(0.85,0.92,1.0)*(1.2e-4*ss/(b2+2e-5*ss)+4e-4*ss/(b2+4e-4*ss)*(1.0-smoothstep(0.0,0.006*ss,b2)));
     }
     // astro photo stretch and exposure
     L=pow(max(L,vec3(0.0)),vec3(nb_view.y));
     vec3 col=1.0-exp(-nb_view.x*L);
+    // color saturation (around the brightness)
+    float lum=dot(col,vec3(0.3,0.5,0.2));
+    col=clamp(mix(vec3(lum),col,nb_view2.y),0.0,1.0);
     // premultiplied: the glow adds, the dust hides what is behind
     float a=max(max(col.r,max(col.g,col.b)),1.0-exp(-0.8*tau.b));
     gl_FragData[0]=vec4(col,a);

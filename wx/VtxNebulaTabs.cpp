@@ -44,6 +44,8 @@ enum {
 	ID_SEED_TEXT,
 	ID_SHELL_SLDR,
 	ID_SHELL_TEXT,
+	ID_RINGS_SLDR,
+	ID_RINGS_TEXT,
 	ID_PILLARS_SLDR,
 	ID_PILLARS_TEXT,
 	ID_PILLAR_SIZE_SLDR,
@@ -61,6 +63,10 @@ enum {
 	ID_WARP_EXPR,
 	ID_SCATTER_SLDR,
 	ID_SCATTER_TEXT,
+	ID_STAR_SIZE_SLDR,
+	ID_STAR_SIZE_TEXT,
+	ID_SATURATION_SLDR,
+	ID_SATURATION_TEXT,
 	ID_PRESET,       // + kind (5)
 	ID_PRESET_LAST=ID_PRESET+4,
 	ID_VIEWBTN,      // + view (6)
@@ -96,6 +102,7 @@ SET_SLIDER_EVENTS(CAVITY,VtxNebulaTabs,Cavity)
 SET_SLIDER_EVENTS(EXPOSURE,VtxNebulaTabs,Exposure)
 SET_SLIDER_EVENTS(SEED,VtxNebulaTabs,Seed)
 SET_SLIDER_EVENTS(SHELL,VtxNebulaTabs,Shell)
+SET_SLIDER_EVENTS(RINGS,VtxNebulaTabs,Rings)
 SET_SLIDER_EVENTS(PILLARS,VtxNebulaTabs,Pillars)
 SET_SLIDER_EVENTS(PILLAR_SIZE,VtxNebulaTabs,PillarSize)
 SET_SLIDER_EVENTS(ASYMMETRY,VtxNebulaTabs,Asymmetry)
@@ -106,6 +113,8 @@ EVT_TEXT_ENTER(ID_GAS_EXPR,VtxNebulaTabs::OnChangedExpr)
 EVT_TEXT_ENTER(ID_DUST_EXPR,VtxNebulaTabs::OnChangedExpr)
 EVT_TEXT_ENTER(ID_WARP_EXPR,VtxNebulaTabs::OnChangedExpr)
 SET_SLIDER_EVENTS(SCATTER,VtxNebulaTabs,Scatter)
+SET_SLIDER_EVENTS(STAR_SIZE,VtxNebulaTabs,StarSize)
+SET_SLIDER_EVENTS(SATURATION,VtxNebulaTabs,Saturation)
 EVT_COMMAND_RANGE(ID_PRESET,ID_PRESET_LAST,wxEVT_COMMAND_BUTTON_CLICKED,VtxNebulaTabs::OnPreset)
 EVT_COMMAND_RANGE(ID_VIEWBTN,ID_VIEWBTN_LAST,wxEVT_COMMAND_BUTTON_CLICKED,VtxNebulaTabs::OnViewButton)
 SET_COLOR_EVENTS(CGAS,VtxNebulaTabs,CGas)
@@ -183,8 +192,21 @@ void VtxNebulaTabs::setObjAttributes()
 	n->star_bright=StarBrightSlider->getValue();
 	n->cavity=CavitySlider->getValue();
 	n->exposure=ExposureSlider->getValue();
-	n->shell=ShellSlider->getValue();
+	// Shells Number: 0 a cloud, else that many concentric shells
+	{
+		int nr=(int)(RingsSlider->getValue()+0.5);
+		if(nr<=0)
+			n->shell=0;
+		else{
+			if(n->shell<=0.01)
+				n->shell=1;
+			n->shell_rings=nr;
+		}
+		n->shell_sharp=ShellSlider->getValue();
+	}
 	n->star_scatter=ScatterSlider->getValue();
+	n->star_size=StarSizeSlider->getValue();
+	n->saturation=SaturationSlider->getValue();
 	n->pillars=(int)(PillarsSlider->getValue()+0.5);
 	n->pillar_size=PillarSizeSlider->getValue();
 	n->asymmetry=AsymmetrySlider->getValue();
@@ -210,7 +232,8 @@ void VtxNebulaTabs::getObjAttributes()
 	updateSlider(CavitySlider,n->cavity);
 	updateSlider(ExposureSlider,n->exposure);
 	updateSlider(SeedSlider,n->getRseed());
-	updateSlider(ShellSlider,n->shell);
+	updateSlider(ShellSlider,n->shell_sharp);
+	updateSlider(RingsSlider,n->shell>0.01?n->shell_rings:0);
 	updateSlider(PillarsSlider,n->pillars);
 	updateSlider(PillarSizeSlider,n->pillar_size);
 	updateSlider(AsymmetrySlider,n->asymmetry);
@@ -222,6 +245,8 @@ void VtxNebulaTabs::getObjAttributes()
 	n->getNoiseExpr("warp.expr",buff);
 	WarpExpr->SetValue(buff);
 	updateSlider(ScatterSlider,n->star_scatter);
+	updateSlider(StarSizeSlider,n->star_size);
+	updateSlider(SaturationSlider,n->saturation);
 	if(is_viewobj()){
 		updateSlider(ViewRadiusSlider,TheScene->radius/n->size);
 		updateSlider(ViewThetaSlider,TheScene->theta);
@@ -314,22 +339,10 @@ void VtxNebulaTabs::AddObjectTab(wxWindow *panel){
 	AsymmetrySlider->slider->SetToolTip("Lopsided: the stars sit toward one side, where the gas is thin:\n"
 		"their cavity breaks out there (an open bay with a lit wall)\ninstead of a closed cloud");
 	row2(panel,shape,FlattenSlider,AsymmetrySlider);
-	TurbulenceSlider=new SliderCtrl(panel,ID_TURBULENCE_SLDR,"Irregular",LABEL2,VALUE2,SLIDER2);
-	TurbulenceSlider->setRange(0,2);
-	TurbulenceSlider->slider->SetToolTip("Irregular (turbulence): how far the clouds are bent out of shape\n"
-		"by the Warp noise below, and how lobed the outline is.\n"
-		"0: smooth round clouds; about 0.3: natural; above 1: twisted");
 	SeedSlider=new SliderCtrl(panel,ID_SEED_SLDR,"Seed",LABEL2,VALUE2,SLIDER2);
 	SeedSlider->setRange(0,1);
 	SeedSlider->slider->SetToolTip("Random seed: a different nebula with the same settings");
-	row2(panel,shape,TurbulenceSlider,SeedSlider);
-	WarpExpr=new ExprTextCtrl(panel,ID_WARP_EXPR,"Warp",LABEL2,LINE_WIDTH-LABEL2-20);
-	WarpExpr->text->SetToolTip("Warp noise (press Enter to apply): the gas and dust noise are\n"
-		"looked up at places shifted by this noise, by the amount of\n"
-		"Irregular. That bends and twists the clouds: round blobs become\n"
-		"sheets and filaments. Low start (0..1): broad bends; higher:\n"
-		"small kinks. Only the shape matters (the range is normalized)");
-	shape->Add(WarpExpr->getSizer(),0,wxALIGN_LEFT|wxALL,2);
+	row2(panel,shape,SeedSlider,0);
 	shape->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(shape, 0, wxALIGN_LEFT|wxALL,0);
 
@@ -344,49 +357,79 @@ void VtxNebulaTabs::AddCloudsTab(wxWindow *panel){
     panel->SetSizer(topSizer);
     wxBoxSizer *boxSizer = new wxBoxSizer(wxVERTICAL);
 
-	wxBoxSizer* gas = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Gas (amount, noise: where the clouds are)"));
-	GasSlider=new SliderCtrl(panel,ID_GAS_SLDR,"Amount",LABEL2,VALUE2,SLIDER2);
+	// one line per block: amplitude slider and noise expression
+#define EXPR_W (LINE_WIDTH-LABEL2-VALUE2-SLIDER2-70)
+	wxBoxSizer* warp = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Distortion"));
+	TurbulenceSlider=new SliderCtrl(panel,ID_TURBULENCE_SLDR,"Ampl",LABEL2,VALUE2,SLIDER2);
+	TurbulenceSlider->setRange(0,2);
+	TurbulenceSlider->slider->SetToolTip("Distortion: how far the clouds are bent out of shape by the\n"
+		"distortion noise, and how lobed the outline is.\n"
+		"0: none; about 0.3: natural; above 1: twisted");
+	warp->Add(TurbulenceSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	WarpExpr=new ExprTextCtrl(panel,ID_WARP_EXPR,"Noise",40,EXPR_W);
+	WarpExpr->text->SetToolTip("Distortion noise (press Enter to apply): the gas and dust noise are\n"
+		"looked up at places shifted by this noise, by the amount of Ampl.\n"
+		"Low start (0..1): broad bends; higher: small kinks.\n"
+		"Only its shape matters: the range is normalized, so the amplitude\n"
+		"in the expression has no effect (use Ampl)");
+	warp->Add(WarpExpr->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	warp->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
+	boxSizer->Add(warp, 0, wxALIGN_LEFT|wxALL,0);
+
+	wxBoxSizer* gas = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Gas"));
+	GasSlider=new SliderCtrl(panel,ID_GAS_SLDR,"Ampl",LABEL2,VALUE2,SLIDER2);
 	GasSlider->setRange(0,3);
 	GasSlider->slider->SetToolTip("Gas density: how much gas there is");
-	row2(panel,gas,GasSlider,0);
-	GasExpr=new ExprTextCtrl(panel,ID_GAS_EXPR,"Noise",LABEL2,LINE_WIDTH-LABEL2-20);
+	gas->Add(GasSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	GasExpr=new ExprTextCtrl(panel,ID_GAS_EXPR,"Noise",40,EXPR_W);
 	GasExpr->text->SetToolTip("Gas noise: where the gas clouds are (press Enter to apply)\n"
 		"Only the shape matters: the value range is normalized, so\n"
-		"amplitude and offset have no effect.\n"
+		"amplitude and offset have no effect (use Ampl).\n"
 		"Start: size of the clouds (lower = larger); orders: detail;\n"
-		"NABS gives ridges and filaments");
-	gas->Add(GasExpr->getSizer(),0,wxALIGN_LEFT|wxALL,2);
+		"NABS gives ridges and filaments; NLOD: all orders at any distance");
+	gas->Add(GasExpr->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 	gas->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(gas, 0, wxALIGN_LEFT|wxALL,0);
 
-	wxBoxSizer* dust = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Dust (amount, noise: where the dark clouds are)"));
-	DustSlider=new SliderCtrl(panel,ID_DUST_SLDR,"Amount",LABEL2,VALUE2,SLIDER2);
+	wxBoxSizer* dust = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Dust"));
+	DustSlider=new SliderCtrl(panel,ID_DUST_SLDR,"Ampl",LABEL2,VALUE2,SLIDER2);
 	DustSlider->setRange(0,4);
 	DustSlider->slider->SetToolTip("Dust: how opaque the gas is and how much dark cloud there is");
-	row2(panel,dust,DustSlider,0);
-	DustExpr=new ExprTextCtrl(panel,ID_DUST_EXPR,"Noise",LABEL2,LINE_WIDTH-LABEL2-20);
+	dust->Add(DustSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	DustExpr=new ExprTextCtrl(panel,ID_DUST_EXPR,"Noise",40,EXPR_W);
 	DustExpr->text->SetToolTip("Dust noise: where the dark dust clouds are (press Enter to apply)\n"
 		"The upper part of its range becomes dust");
-	dust->Add(DustExpr->getSizer(),0,wxALIGN_LEFT|wxALL,2);
+	dust->Add(DustExpr->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 	dust->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(dust, 0, wxALIGN_LEFT|wxALL,0);
 
-	wxBoxSizer* shape = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Structure"));
-	ShellSlider=new SliderCtrl(panel,ID_SHELL_SLDR,"Shell",LABEL2,VALUE2,SLIDER2);
+	wxBoxSizer* shells = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Shells"));
+	RingsSlider=new SliderCtrl(panel,ID_RINGS_SLDR,"Number",LABEL2,VALUE2,SLIDER2);
+	RingsSlider->setRange(0,4);
+	RingsSlider->slider->SetToolTip("Number of concentric shells (0: none, a solid cloud): open\n"
+		"cylinders of thin gas around the vertical axis, seen from the Top\n"
+		"as rings, clear in the middle (planetary nebula, bubble)");
+	ShellSlider=new SliderCtrl(panel,ID_SHELL_SLDR,"Sharpness",LABEL2+10,VALUE2,SLIDER2);
 	ShellSlider->setRange(0,1);
-	ShellSlider->slider->SetToolTip("Shell: 0 a cloud, 1 a hollow shell (the gas in a thin layer\naround a cavity: a bubble or a supernova remnant)");
-	row2(panel,shape,ShellSlider,0);
-	PillarsSlider=new SliderCtrl(panel,ID_PILLARS_SLDR,"Pillars",LABEL2,VALUE2,SLIDER2);
+	ShellSlider->slider->SetToolTip("Sharpness of the inner edge of each shell (its color: Render tab\nReflect) and how fast it fades outward");
+	shells->Add(RingsSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	shells->Add(ShellSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	shells->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
+	boxSizer->Add(shells, 0, wxALIGN_LEFT|wxALL,0);
+
+	wxBoxSizer* pillars = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Pillars"));
+	PillarsSlider=new SliderCtrl(panel,ID_PILLARS_SLDR,"Number",LABEL2,VALUE2,SLIDER2);
 	PillarsSlider->setRange(0,5);
 	PillarsSlider->slider->SetToolTip("Number of dust pillars (0..5): thick columns standing side by\n"
 		"side on the cavity wall of the brightest star, pointing at it\n"
 		"(they need a cavity: Render tab Cavity)");
-	PillarSizeSlider=new SliderCtrl(panel,ID_PILLAR_SIZE_SLDR,"Thick",LABEL2,VALUE2,SLIDER2);
+	PillarSizeSlider=new SliderCtrl(panel,ID_PILLAR_SIZE_SLDR,"Thickness",LABEL2+10,VALUE2,SLIDER2);
 	PillarSizeSlider->setRange(0,1);
 	PillarSizeSlider->slider->SetToolTip("Thickness of the pillars");
-	row2(panel,shape,PillarsSlider,PillarSizeSlider);
-	shape->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
-	boxSizer->Add(shape, 0, wxALIGN_LEFT|wxALL,0);
+	pillars->Add(PillarsSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	pillars->Add(PillarSizeSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	pillars->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
+	boxSizer->Add(pillars, 0, wxALIGN_LEFT|wxALL,0);
 
     topSizer->Add(boxSizer, 0, wxALIGN_CENTER_HORIZONTAL|wxALL, 5);
 }
@@ -418,6 +461,10 @@ void VtxNebulaTabs::AddRenderTab(wxWindow *panel){
 	ScatterSlider->slider->SetToolTip("Scatter: how far the stars are from the brightest one\n"
 		"(0: a tight cluster, 1: default, more: spread through the nebula)");
 	row2(panel,stars,CavitySlider,ScatterSlider);
+	StarSizeSlider=new SliderCtrl(panel,ID_STAR_SIZE_SLDR,"Size",LABEL2,VALUE2,SLIDER2);
+	StarSizeSlider->setRange(0,3);
+	StarSizeSlider->slider->SetToolTip("Size of the star images (their glare); 0: none.\nDoesn't change the light they give the gas (Bright)");
+	row2(panel,stars,StarSizeSlider,0);
 	stars->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(stars, 0, wxALIGN_LEFT|wxALL,0);
 
@@ -435,10 +482,10 @@ void VtxNebulaTabs::AddRenderTab(wxWindow *panel){
 	hline->Add(ExposureSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 	hline->SetMinSize(wxSize(LINE_WIDTH-TABS_BORDER,LINE_HEIGHT));
 	color->Add(hline, 0, wxALIGN_LEFT|wxALL,0);
-	color->Add(new wxStaticText(panel,wxID_ANY,
-		wxT("Gas: the glowing gas. Core: where the light of the stars is\n"
-		    "strong. Reflect: star light scattered by the dust near them.")),
-		0,wxALIGN_LEFT|wxALL,3);
+	SaturationSlider=new SliderCtrl(panel,ID_SATURATION_SLDR,"Saturation",LABEL2,VALUE2,SLIDER2);
+	SaturationSlider->setRange(0,3);
+	SaturationSlider->slider->SetToolTip("Color saturation: 1 as computed, more: stronger colors and\ncolor gradients, 0: gray");
+	row2(panel,color,SaturationSlider,0);
 	boxSizer->Add(color, 0, wxALIGN_LEFT|wxALL,0);
 
     topSizer->Add(boxSizer, 0, wxALIGN_CENTER_HORIZONTAL|wxALL, 5);

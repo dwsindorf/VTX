@@ -250,6 +250,8 @@ public:
 	double star_bright;  // their brightness
 	double exposure;     // gain of the tone map
 	double shell;        // 0: a cloud .. 1: a hollow shell (bubble, remnant)
+	double shell_rings;  // number of concentric shells (1..4)
+	double shell_sharp;  // sharpness of their inner edge (0..1)
 	double pillars;      // dust pillars in the cavity of the brightest star: number (0..5)
 	double pillar_size;  // their thickness (0..1)
 	// editable noise (gas.expr, dust.expr): where the gas and the dust
@@ -264,6 +266,11 @@ public:
 	double grange[2], drange[2], wrange[2]; // low value, 1/(high-low)
 	bool   gas_ok, dust_ok, warp_ok, ranges_valid;
 	double star_scatter; // how far apart the stars are (1: default)
+	double star_size;    // size of the star images (1: default)
+	double saturation;   // color saturation (1: as computed)
+	bool   nlod[3];      // expressions with NLOD: all orders at any distance
+	enum { NB_LODS=8 };  // levels of detail the noise is calibrated for
+	float  cdf[27*NB_LODS]; // value distributions of the expressions per level (noise_ranges())
 	double exprValue(TNode *expr, Point &p);
 	void noise_ranges();
 	int  getNoiseExpr(const char *name, char *buff);

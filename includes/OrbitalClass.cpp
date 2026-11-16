@@ -1351,6 +1351,11 @@ void Nebula::neb_defaults()
 	dust=1;
 	turbulence=0.4;
 	star_scatter=1;
+	star_size=1;
+	saturation=1;
+	nlod[0]=nlod[1]=nlod[2]=false;
+	for(int i=0;i<27*NB_LODS;i++)
+		cdf[i]=(float)((i%9)/8.0);
 	freq=2;
 	flatten=0.8;
 	cavity=0.22;
@@ -1358,6 +1363,8 @@ void Nebula::neb_defaults()
 	star_bright=1;
 	exposure=1;
 	shell=0;
+	shell_rings=1;
+	shell_sharp=0.5;
 	pillars=0;
 	pillar_size=0.5;
 	asymmetry=0;
@@ -1534,8 +1541,8 @@ bool Nebula::setProgram()
 	int npil=(int)clamp(pillars+0.5,0,5);
 	double hpix=TheScene->window_height>0?TheScene->window_height:500;
 	vars.newFloatVec("nb_shape2",(float)clamp(shell,0,1),(float)(RPD*TheScene->fov/hpix),(float)clamp(pillar_size,0,1),(float)npil);
-	vars.newFloatVec("nb_range",(float)grange[0],(float)grange[1],(float)drange[0],(float)drange[1]);
-	vars.newFloatVec("nb_range2",(float)wrange[0],(float)wrange[1],0.0f,0.0f);
+	vars.newFloatVec("nb_nlod",nlod[0]?1.0f:0.0f,nlod[1]?1.0f:0.0f,nlod[2]?1.0f:0.0f);
+	vars.newFloatVec("nb_view2",(float)clamp(star_size,0,5),(float)clamp(saturation,0,3),(float)clamp(shell_rings,1,4),(float)clamp(shell_sharp,0,1));
 	Color *cols[3]={&cgas,&ccore,&creflect};
 	const char *cn[3]={"nb_cgas","nb_ccore","nb_crefl"};
 	for(int i=0;i<3;i++){
@@ -1581,6 +1588,7 @@ bool Nebula::setProgram()
 		st[i*4+3]=(float)(i==0?1.0:0.15+0.5*v[3]);
 	}
 	glUniform4fvARB(glGetUniformLocationARB(program,"nb_stars[0]"),8,st);
+	glUniform1fvARB(glGetUniformLocationARB(program,"nb_cdf[0]"),27*NB_LODS,cdf);
 	// pillars: a few columns side by side, standing on the cavity wall of
 	// the brightest star and pointing at it. Their side: the thick side
 	// of a lopsided nebula, else a random one; a column: its long axis
@@ -1678,19 +1686,41 @@ void Nebula::noise_ranges()
 		rg[n][0]=0; rg[n][1]=1;
 		if(!ex[n])
 			continue;
+		// the distribution of its values (values at equal shares: the
+		// shader maps a value to its rank, Shaders/nebula.frag nb_rank())
+		// - for each level of detail: the shader leaves out the orders
+		//   that are too fine for the view (NLOD), which changes the
+		//   distribution: fewer orders, a narrower one
+		// NLOD in the expression: all its orders at any distance
+		sky_noise_nodes.reset();
+		ex[n]->visit(collect_sky_noise);
+		nlod[n]=false;
+		for(int i=0;i<sky_noise_nodes.size;i++)
+			if(sky_noise_nodes[i]->type & NLOD)
+				nlod[n]=true;
+		sky_noise_nodes.reset();
 		std::vector<double> vals;
-		unsigned int h=777u+n*131u;
-		for(int i=0;i<600;i++){
-			double v[3];
-			for(int k=0;k<3;k++){
-				h=h*1664525u+1013904223u;
-				v[k]=((h>>8)&0xffff)/65535.0;
+		double lo=0,hi=1;
+		for(int l=0;l<NB_LODS;l++){
+			vals.clear();
+			unsigned int h=777u+n*131u;
+			TNnoise::lod_set=!nlod[n];
+			TNnoise::lod_order=1.5*l;   // (as the shader: nb_rank())
+			for(int i=0;i<800;i++){
+				double v[3];
+				for(int k=0;k<3;k++){
+					h=h*1664525u+1013904223u;
+					v[k]=((h>>8)&0xffff)/65535.0;
+				}
+				Point p(3*v[0],3*v[1],3*v[2]);
+				vals.push_back(exprValue(ex[n],p));
 			}
-			Point p(3*v[0],3*v[1],3*v[2]);
-			vals.push_back(exprValue(ex[n],p));
+			TNnoise::lod_set=false;
+			std::sort(vals.begin(),vals.end());
+			for(int k=0;k<9;k++)
+				cdf[(n*NB_LODS+l)*9+k]=(float)vals[(size_t)(k*(vals.size()-1)/8)];
+			lo=vals[vals.size()/20]; hi=vals[vals.size()-1-vals.size()/20];
 		}
-		std::sort(vals.begin(),vals.end());
-		double lo=vals[vals.size()/20], hi=vals[vals.size()-1-vals.size()/20];
 		if(hi-lo>1e-6){
 			rg[n][0]=lo;
 			rg[n][1]=1.0/(hi-lo);
@@ -1746,11 +1776,12 @@ void Nebula::setNoiseExpr(const char *name, char *expr)
 void Nebula::randomize_type(int kind)
 {
 	neb_defaults();
-	double r[12];
-	for(int i=0;i<12;i++)
+	double r[20];
+	for(int i=0;i<20;i++)
 		r[i]=Rand();
 	char gx[256],dx[256];
 	double gs=1,go=7,ds=1.5,dord=6;  // noise start, orders
+	double ga=0.5;                   // gas noise: attenuation of the orders
 	const char *gopt="GRADIENT", *dopt="GRADIENT|NABS";
 	flatten=0.6+0.4*r[0];
 	switch(kind){
@@ -1787,21 +1818,41 @@ void Nebula::randomize_type(int kind)
 		gopt="GRADIENT|NABS"; gs=1.5;
 		break;
 	case 3:
-		shell=0.75+0.25*r[11];
-		gas=1.1+0.5*r[1]; dust=0.1+0.3*r[2]; turbulence=0.2+0.3*r[3]; freq=3.0+2.0*r[4];
-		cavity=0.1; nstars=1+(int)(2*r[6]); star_bright=2.0+1.5*r[7];
-		flatten=0.8+0.2*r[0];
-		if(r[8]<0.5){
-			cgas=Color(1.0,0.3,0.25,1);
-			ccore=Color(0.3,0.9,1.0,1);
+		// a ring or planetary nebula (Ring, Helix, Cat's Eye, Hourglass):
+		// the star threw its gas out along one axis, which left a belt of
+		// shells around its waist: rings seen down the axis, clear in the
+		// middle. A wide range: sharp to soft, thin to dense, short to
+		// tall (bipolar), in several color schemes
+		{
+			shell=0.6+0.4*r[11];
+			shell_rings=1+(int)(3.99*r[10]);
+			shell_sharp=0.3+0.7*r[9];
+			gas=1.5+1.5*r[1]; dust=0.1+0.5*r[2]*r[2]; turbulence=0.35*r[3]*r[3]; freq=2.5+2.0*r[4];
+			cavity=0.4+0.35*r[5]; nstars=1; star_bright=1.8+1.4*r[7];
+			// most short (a ring); some tall: lobes along the axis
+			flatten=r[0]<0.65?0.4+0.4*r[12]:0.9+0.8*r[12];
+			asymmetry=r[13]<0.6?0:0.35*r[14];
+			static const double pal[7][9]={
+				// gas            core           inner edge
+				{1.0,0.5,0.25,   0.0,1.0,1.0,   1.0,0.95,0.85}, // Ring: orange, cyan
+				{1.0,0.25,0.2,   0.2,0.7,1.0,   0.9,1.0,0.9},   // Helix: red, blue
+				{0.2,0.9,0.6,    1.0,0.4,0.5,   1.0,1.0,0.8},   // Cat's Eye: green, rose
+				{0.3,0.5,1.0,    1.0,0.5,0.8,   0.9,0.95,1.0},  // blue, pink
+				{1.0,0.75,0.3,   0.4,0.6,1.0,   1.0,1.0,1.0},   // gold, blue
+				{0.8,0.3,1.0,    0.3,1.0,0.8,   1.0,0.9,1.0},   // violet, green
+				{1.0,0.35,0.55,  1.0,0.9,0.5,   0.85,0.95,1.0}  // rose, yellow
+			};
+			const double *c=pal[(int)(6.99*r[8])];
+			double v=0.12; // (a little off the scheme)
+			cgas=Color(clamp(c[0]+v*(r[15]-0.5),0,1),clamp(c[1]+v*(r[16]-0.5),0,1),clamp(c[2]+v*(r[17]-0.5),0,1),1);
+			ccore=Color(clamp(c[3]+v*(r[17]-0.5),0,1),clamp(c[4]+v*(r[15]-0.5),0,1),clamp(c[5]+v*(r[16]-0.5),0,1),1);
+			creflect=Color(c[6],c[7],c[8],1);
+			// (soft shells hold more gas: brighter; thin gas: fainter)
+			exposure=(0.3+0.2*r[6])*(0.7+0.3*shell_sharp)*pow(3.0/gas,0.6);
+			saturation=1.5+1.3*r[18];
+			gopt=r[19]<0.7?"GRADIENT|NABS":"GRADIENT";
+			gs=1+1.5*r[14]; go=3+(int)(4.99*r[15]); ga=0.25+0.3*r[16];
 		}
-		else{
-			cgas=Color(0.3,0.8,1.0,1);
-			ccore=Color(1.0,0.5,0.4,1);
-		}
-		creflect=Color(0.6,0.7,1.0,1);
-		exposure=1.5;
-		gopt="GRADIENT|NABS"; gs=2; go=7;
 		break;
 	case 4:
 		gas=0.6+0.3*r[1]; dust=2.5+1.5*r[2]; turbulence=0.3+0.4*r[3]; freq=1.8+1.2*r[4];
@@ -1815,7 +1866,7 @@ void Nebula::randomize_type(int kind)
 		ds=0.5; dord=7;
 		break;
 	}
-	sprintf(gx,"noise(%s,%g,%g,0.5,0.5,2)",gopt,gs,go);
+	sprintf(gx,"noise(%s,%g,%g,0.5,%g,2)",gopt,gs,go,ga);
 	sprintf(dx,"noise(%s,%g,%g,0.5,0.5,2)",dopt,ds,dord);
 	setNoiseExpr("gas.expr",gx);
 	setNoiseExpr("dust.expr",dx);
@@ -1841,9 +1892,13 @@ void Nebula::set_vars()
 	VSET("stars.brightness",star_bright,d.star_bright);
 	VSET("exposure",exposure,d.exposure);
 	VSET("shell",shell,d.shell);
+	VSET("shell.rings",shell_rings,d.shell_rings);
+	VSET("shell.sharpness",shell_sharp,d.shell_sharp);
 	VSET("pillars",pillars,d.pillars);
 	VSET("pillars.size",pillar_size,d.pillar_size);
 	VSET("stars.scatter",star_scatter,d.star_scatter);
+	VSET("stars.size",star_size,d.star_size);
+	VSET("saturation",saturation,d.saturation);
 	VSET("asymmetry",asymmetry,d.asymmetry);
 	CSET("color.gas",cgas,d.cgas);
 	CSET("color.core",ccore,d.ccore);
@@ -1871,9 +1926,13 @@ void Nebula::get_vars()
 	CGET("color.core",ccore,d.ccore);
 	CGET("color.reflection",creflect,d.creflect);
 	VGET("shell",shell,d.shell);
+	VGET("shell.rings",shell_rings,d.shell_rings);
+	VGET("shell.sharpness",shell_sharp,d.shell_sharp);
 	VGET("pillars",pillars,d.pillars);
 	VGET("pillars.size",pillar_size,d.pillar_size);
 	VGET("stars.scatter",star_scatter,d.star_scatter);
+	VGET("stars.size",star_size,d.star_size);
+	VGET("saturation",saturation,d.saturation);
 	VGET("asymmetry",asymmetry,d.asymmetry);
 	// noise expressions
 	CurrentScope=&exprs;

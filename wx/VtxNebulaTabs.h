@@ -28,6 +28,7 @@ protected:
 	SliderCtrl *ExposureSlider;
 	SliderCtrl *SeedSlider;
 	SliderCtrl *ShellSlider;
+	SliderCtrl *RingsSlider;
 	SliderCtrl *PillarsSlider;
 	SliderCtrl *PillarSizeSlider;
 	SliderCtrl *AsymmetrySlider;
@@ -38,6 +39,8 @@ protected:
 	ExprTextCtrl *DustExpr;
 	ExprTextCtrl *WarpExpr;
 	SliderCtrl *ScatterSlider;
+	SliderCtrl *StarSizeSlider;
+	SliderCtrl *SaturationSlider;
 	ColorSlider *CGasSlider;
 	ColorSlider *CCoreSlider;
 	ColorSlider *CReflSlider;
@@ -68,6 +71,7 @@ public:
 		delete ExposureSlider;
 		delete SeedSlider;
 		delete ShellSlider;
+		delete RingsSlider;
 		delete PillarsSlider;
 		delete PillarSizeSlider;
 		delete AsymmetrySlider;
@@ -78,6 +82,8 @@ public:
 		delete DustExpr;
 		delete WarpExpr;
 		delete ScatterSlider;
+		delete StarSizeSlider;
+		delete SaturationSlider;
 		delete CGasSlider;
 		delete CCoreSlider;
 		delete CReflSlider;
@@ -111,8 +117,11 @@ public:
 	DEFINE_SLIDER_EVENTS(Exposure)
 	DEFINE_SLIDER_EVENTS(Seed)
 	DEFINE_SLIDER_EVENTS(Shell)
+	DEFINE_SLIDER_EVENTS(Rings)
 	DEFINE_SLIDER_EVENTS(Pillars)
 	DEFINE_SLIDER_EVENTS(Scatter)
+	DEFINE_SLIDER_EVENTS(StarSize)
+	DEFINE_SLIDER_EVENTS(Saturation)
 	DEFINE_SLIDER_EVENTS(PillarSize)
 	DEFINE_SLIDER_EVENTS(Asymmetry)
 
