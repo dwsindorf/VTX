@@ -8389,18 +8389,30 @@ void Planet::newGasGiant(Planet *planet, int gtype){
 	double sp=vary(0.3,s[7]);             // noise2 hemisphere asymmetry (*PHI)
 	double f2=vary(2.0,s[8]);             // noise2 start (spot size)
 	double b2=vary(0.452,s[9]);           // noise2 bias
-	double n2=vary(0.2,s[10]);            // noise2 amplitude
+	double n2=vary(0.1,s[10]);            // noise2 amplitude (spot depth)
+	// noise2 cutoff (clamp): spot size and depth, very sensitive (its
+	// normalization changes with it): -0.81 (as test4) +-0.02
+	double c2=-0.80+0.02*(2*r[12]-1);
 	double a3=vary(0.014,s[11]);          // noise3 amplitude
 
 	char noise_expr[2048];
 	sprintf(noise_expr,
 		"%g*twist(%g,noise(GRADIENT|FS|NABS|SQR|TA|UNS|RO1,2.4,13,1,0.55,2.25,%g,1,0,0,1e-06))"
-		"+%g*max((EQU+%g*PHI)*noise(VORONOI|FS|NEG|NABS|SCALE|UNS|RO1,%g,3,%g,0.5,2,%g,-0.85,0,2,1e-06),0)"
+		"+%g*max((EQU+%g*PHI)*noise(VORONOI|FS|NEG|NABS|SCALE|UNS|RO1,%g,3,%g,0.5,2,%g,%g,0,0,1e-06),0)"
 		"+noise(GRADIENT|FS|SQR|TA|RO1,1,2.5,1,0.5,2,%g,1,0,0,6.61114e-07)",
-		a0,tw,a1,a2,sp,f2,b2,n2,a3);
+		a0,tw,a1,a2,sp,f2,b2,n2,c2,a3);
 	double scale=vary(0.654133,s[12]);
 	double ampl=vary(0.8,s[13],0.1);
-	double offset=1;
+	// 1D band texture clamped at its ends (BORDER), with a higher ampl and
+	// an offset (as tuned in test.spx): more varied features, and it hides
+	// the banding at the sides of the vortexes. Sensitive: too much ampl or
+	// offset makes the surface look distorted or featureless
+	double tampl=2.0*ampl;                // texture ampl (1.6)
+	double tbias=0.476*(1+0.1*(2*r[14]-1)); // texture offset (+-10%)
+	double orders=1;
+	// latitude bias: negative adds features in the north polar region
+	// (otherwise a little featureless): -0.4 +-25%
+	double lbias=-0.4*(1+0.25*(2*r[15]-1));
 	double levels=vary(2.20076,s[14]);
 	double delf=vary(1.89531,s[15]);
 	double dela=vary(1.20943,s[0]);
@@ -8421,9 +8433,12 @@ void Planet::newGasGiant(Planet *planet, int gtype){
 	const char *tname=tname_str.c_str();
 	embed_reused(planet);
 
-	sprintf(buff,"Texture(%s,BUMP|S|TEX,%s,%g,-0.02,%g,0,%g,%g,%g,%g,0,0,0,0,0)",
+	// args: scale, bump, ampl, offset, orders, orders delta, atten, bump damp,
+	//       latitude bias
+	// (latitude from belts(); belts weight bk from the unclamped ampl)
+	sprintf(buff,"Texture(%s,BORDER|BUMP|S|TEX,%s,%g,-0.02,%g,%g,%g,%g,%g,%g,%g,0,0,0,0)",
 		tname,noise_expr,
-		scale,ampl,offset,levels,delf,dela);  // latitude from belts(), phi_bias 0
+		scale,tampl,tbias,orders,levels,delf,dela,lbias);
 
 	TNtexture *tex=(TNtexture*)TheScene->parse_node(buff);
 	if(tex){
