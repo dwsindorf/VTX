@@ -298,6 +298,7 @@ public:
 	void get_vars();
 	void save(FILE *);
 	NodeIF *getInstance();
+	NodeIF *getInstance(NodeIF *prev,int type); // Generate: of the GN_* kind
 };
 
 //************************************************************
@@ -337,14 +338,31 @@ public:
 	// StarTree::march_sky() at the sample points
 	static const char *def_dust_expr;
 	static const char *def_milkyway_expr;
+	static const char *def_nursery_expr;
+	static const char *def_arms_expr;
+	TNode *arms_expr;      // shape of the arms (Structure tab Arm shape)
 	TNode *dust_expr;
 	TNode *milkyway_expr;
+	bool milkyway_density; // old form: milkyway.expr has DENSITY (it is the light)
+	void milkywayForm(TNvar *var);
+	void randomizeLook(int theme=-1);
+	TNode *nursery_expr;   // shape of the star nurseries (Sky tab)
+	enum { HII_LODS=10 };
+	float hii_rng[2*HII_LODS]; // its range per level of detail (nurseryRange())
+	double hii_s;              // for this scale
+	bool hii_ok;
+	void nurseryRange(double s);
+	void setNurseryVars(GLhandleARB program);
+	int addSkyNoise(TNode *expr, char *defstr, const char *name);
 	double skyNoise(TNode *expr, Point &p);
 	int getSkyFunction(const char *name, char *buff);
 	void setSkyFunction(const char *name, char *expr);
 	void set_vars();
 	void get_vars();
 	void addNewSystem();
+	void setPreset(int gv);      // a Shape tab preset (StarTree::GV_*)
+	void placeChild(NodeIF *n);  // a new nebula or system: in order
+	NodeIF *getInstance(NodeIF *prev,int type); // Generate: of the GN_* kind
 };
 
 

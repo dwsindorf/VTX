@@ -44,7 +44,7 @@ void main(void) {
     bool inside=tnear<=0.0;
     float ds=span/float(N);
     // jitter the start: no banding from the regular steps
-    float jit=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
+    float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
     float t=tnear+jit*ds;
     vec3 L=vec3(0.0);
     vec3 tau=vec3(0.0);

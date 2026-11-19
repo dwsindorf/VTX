@@ -265,6 +265,17 @@ public:
 	double sky_exposure;  // magnitudes beyond the naked-eye limit (0=naked eye)
 	double sky_stars;     // visible star density
 	double sky_band;      // milky way brightness
+	double mw_ampl;       // milky way clouds: light = density x (1 + mw_ampl x milkyway.expr)
+	double hii_ampl;      // star nurseries: contrast of nursery.expr (more, brighter clouds)
+	// outside view arms (Density tab): out of the plane, stretch of the noise
+	double arm_warp;      // integral sign warp of the outer disk
+	double arm_lift;      // arms above or below the plane
+	double arm_stretch;   // noise stretched along the arms in them (0..1: fully unwound)
+	double gap_stretch;   // and between them
+	double arm_widthc;    // arm width (0.1..1; -1: from the preset and noise.cutoff, as old files)
+	double arm_waves;     // lift: waves up and down along the arms
+	double arm_ampl;      // arm shape: Ampl of arms.expr (Structure tab)
+	double arm_width_value(); // the width the model uses (as arm_widthc)
 
 	struct SkyStar { Point p; float c[4]; float pts; float dm; int glow; }; // dm: magnitudes above the limit
 	SkyStar *sky_list;    // star catalog (tree-local positions)
@@ -338,6 +349,8 @@ public:
 		double seed;         // noise offset (variations of a model)
 		int    steps;
 		Color  cbulge, cdisk, carm, chii;
+		Color  cdust; // glow of the dust (infrared images; alpha 0: none, dark dust)
+		Color  ccluster; // clusters of young stars (knots along the arms, nebula cores)
 		GalaxyModel();
 	};
 	GalaxyModel gv;       // model settings not taken from the shape controls
@@ -345,6 +358,7 @@ public:
 	void set_volume_vars(class GLSLVarMgr &vars);
 	void render_volume();
 	static bool volume_quad(double eye[3]); // screen quad with the rays of the current matrix
+	double model_radius()	{ return rmax>0?rmax:0.5*outer_radius*size;} // (as set_volume_vars())
 	double vol_eye[3];    // eye of the last render_volume() (galaxy coordinates)
 	unsigned int vstars_list; // star catalog of the outside view (display list)
 	int    vstars_n;

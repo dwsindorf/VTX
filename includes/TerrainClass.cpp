@@ -1083,6 +1083,7 @@ void TNgloss::eval()
 bool   TNnoise::lod_set=false;
 double TNnoise::lod_order=0;
 bool   TNnoise::lod_gpu=false;
+bool   TNnoise::plain=false;
 
 TNnoise::TNnoise(int t, TNode *a) : TNvector(a)
 {
@@ -1361,9 +1362,9 @@ void TNnoise::eval()
 	INIT;
 	S0.set_svalid();
 	S0.clr_constant();
-    if(n>5)
+    if(n>5 && !plain)
     	ampl*=args[5];
-    if(n>8)
+    if(n>8 && !plain)
     	offset=args[8];
     if(!isEnabled())
     	ampl=0; // disabled - contribute nothing, same as dialing Gain to 0
@@ -1515,7 +1516,8 @@ bool TNnoise::setProgram(){
 	sprintf(str,"nvars[%d].smoothing",nid);    glUniform1fARB(glGetUniformLocationARB(program,str),smooth);
 	sprintf(str,"nvars[%d].clamp",nid);     glUniform1fARB(glGetUniformLocationARB(program,str),clamp);
 	sprintf(str,"nvars[%d].ampl",nid);      glUniform1fARB(glGetUniformLocationARB(program,str),ampl*ma);
-	sprintf(str,"nvars[%d].offset",nid);    glUniform1fARB(glGetUniformLocationARB(program,str),mb+offset);
+	//sprintf(str,"nvars[%d].offset",nid);    glUniform1fARB(glGetUniformLocationARB(program,str),(mb+offset));
+	sprintf(str,"nvars[%d].offset",nid);    glUniform1fARB(glGetUniformLocationARB(program,str),ampl*(mb+offset));
 	sprintf(str,"nvars[%d].seed",nid);    glUniform1fARB(glGetUniformLocationARB(program,str),seed);
 
 	sprintf(str,"nvars[%d].sqr",nid);       glUniform1iARB(glGetUniformLocationARB(program,str),sqr);

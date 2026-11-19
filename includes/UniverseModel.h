@@ -99,6 +99,21 @@ enum gen_codes{
 	GN_3D           = 0x00a00000,   // clouds: 3D sprites
 	GN_VOL          = 0x00b00000,   // clouds: ray-marched volume
 	GN_CLOUDS       = GN_2D|GN_3D|GN_VOL,
+	// galaxies (the Shape tab presets)
+	GN_SPIRAL       = 0x00110000,
+	GN_BARRED       = 0x00120000,
+	GN_FLOCCULENT   = 0x00130000,
+	GN_PECULIAR     = 0x00140000,
+	GN_LENTICULAR   = 0x00150000,
+	GN_ELLIPTICAL   = 0x00160000,
+	GN_GLOBULAR     = 0x00170000,
+	GN_IRREGULAR    = 0x00180000,
+	// nebulae (the Object tab kinds)
+	GN_EMISSION     = 0x00190000,
+	GN_PILLARS      = 0x001a0000,
+	GN_REFLECTION   = 0x001b0000,
+	GN_SHELL        = 0x001c0000,
+	GN_DARK         = 0x001d0000,
 
 };
 class UniverseModel : public Model

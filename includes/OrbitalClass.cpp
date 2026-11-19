@@ -18,6 +18,7 @@
 #include <unordered_map>
 #include <cstdint>
 #include <vector>
+#include <algorithm>
 #include <ctime>
 
 extern	void rebuild_scene_tree();
@@ -866,8 +867,296 @@ bool Orbital::containsViewobj(){
 //-------------------------------------------------------------
 // Scene::getInstance() return prototype or randomly selected object
 //-------------------------------------------------------------
+// Galaxy::setPreset() a Shape tab preset: the type and its shape settings
+void Galaxy::setPreset(int gv)
+{
+	StarTree *t=(StarTree*)tree;
+	const char *nexpr=0; // (0: the default noise)
+	if(gv<0||gv>=StarTree::GV_TYPES)
+		gv=StarTree::GV_SPIRAL;
+	switch(gv){
+	default:
+	case StarTree::GV_SPIRAL:
+	case StarTree::GV_BARRED:
+	case StarTree::GV_FLOCCULENT:
+	case StarTree::GV_PECULIAR:
+	case StarTree::GV_LENTICULAR:
+		t->dispersion=4;
+		t->diffusion=4;
+		t->compression=0.6;
+		t->noise_cutoff=0.07;
+		t->noise_amplitude=1;
+		t->noise_vertical=0.05;
+		t->twist_radius=1.5;
+		t->twist_angle=1.7;
+		t->center_radius=0.3;
+		t->outer_radius=0.8;
+		t->inner_radius=0.8;
+		t->gradient=0.9;
+		t->density_value=1;
+		t->shape_exterior=0.0001;
+		t->shape_interior=0;
+		switch(gv){
+		case StarTree::GV_BARRED:
+			t->noise_cutoff=0.0;
+			t->twist_angle=0.7;
+			break;
+		case StarTree::GV_LENTICULAR:
+			t->center_radius=0.45;
+			t->twist_angle=0.3;
+			t->noise_amplitude=0.3;
+			break;
+		case StarTree::GV_FLOCCULENT:
+			t->center_radius=0.2;
+			t->twist_angle=1.2;
+			break;
+		case StarTree::GV_PECULIAR:
+			t->noise_amplitude=1.5;
+			break;
+		}
+		break;
+	case StarTree::GV_GLOBULAR:
+		t->center_bias=0;
+		t->outer_radius=0.6;
+		t->inner_radius=0.6;
+		t->center_radius=0.0;
+		t->gradient=1;
+		t->compression=0.5;
+		t->noise_cutoff=0.1;
+		t->density_value=0.5;
+		t->diffusion=3;
+		t->dispersion=20;
+		t->noise_amplitude=0;
+		t->noise_vertical=0;
+		t->shape_exterior=0.0001;
+		t->shape_interior=0;
+		t->twist_angle=0.0;
+		t->twist_radius=1;
+		nexpr="noise(NLOD,14,5,0.5)\n";
+		break;
+	case StarTree::GV_ELLIPTICAL:
+		t->center_bias=0;
+		t->outer_radius=0.9;
+		t->inner_radius=0.6;
+		t->center_radius=0.8;
+		t->gradient=2;
+		t->compression=0.4;
+		t->noise_cutoff=0.1;
+		t->density_value=0.5;
+		t->diffusion=3;
+		t->dispersion=10;
+		t->noise_amplitude=0.1;
+		t->noise_vertical=1;
+		t->shape_exterior=0.0001;
+		t->shape_interior=0;
+		nexpr="noise(NLOD,14,5,0.5)\n";
+		break;
+	case StarTree::GV_IRREGULAR:
+		t->dispersion=4;
+		t->diffusion=4;
+		t->compression=0.9;
+		t->noise_vertical=0.05;
+		t->inner_radius=0.8;
+		t->center_bias=1;
+		t->twist_angle=1.4;
+		t->twist_radius=1.2;
+		t->gradient=1.5;
+		t->outer_radius=0.7;
+		t->density_value=0.4;
+		t->center_radius=0.0;
+		t->noise_cutoff=0.1;
+		t->noise_amplitude=1;
+		t->shape_exterior=0.0001;
+		t->shape_interior=0;
+		nexpr="noise(NLOD,2,12,0.65,0.2,2,10)\n";
+		break;
+	}
+	t->gv.type=gv;
+	t->arm_widthc=-1;
+	t->arm_ampl=t->noise_amplitude;
+	if(nexpr)
+		setNoiseFunction((char*)nexpr);
+	else
+		setDefaultNoise();
+	applyNoiseFunction();
+}
+
+//-------------------------------------------------------------
+// Galaxy::randomizeLook() Generate: a color scheme and look at random
+// (after setPreset(), which sets the shape)
+// - theme: one of the palettes below (-1: any), each modelled on a kind of
+//   galaxy photo: visible light (Hubble), composite (JWST + Hubble),
+//   infrared (Spitzer, JWST MIRI), each jittered
+// - also varied: dust (strength, glow, cloud shape), star nurseries (how
+//   many, red vs white, shape), milky way clouds, and for the spirals a
+//   little of the shape (winding, core, irregularity, arm width)
+//-------------------------------------------------------------
+void Galaxy::randomizeLook(int theme)
+{
+	StarTree *t=(StarTree*)tree;
+	StarTree::GalaxyModel &g=t->gv;
+	int type=g.type;
+	// core, disk, arms, nursery, dust glow: rgb, brightness
+	struct Theme { double c[5][4]; double dust,hii,neb; };
+	static const Theme themes[]={
+		// 0 visible light: yellow core, blue-white disk, pink nebulae
+		{{{0.95,0.78,0.56,1},{0.62,0.70,0.90,1},{0.56,0.67,0.92,1},{0.88,0.34,0.45,1},{1,0.55,0.25,0}},1.0,2.0,0.05},
+		// 1 old, golden: warm disk, few young stars
+		{{{1.00,0.74,0.42,1.1},{0.88,0.74,0.56,0.9},{0.62,0.70,1.00,0.7},{1.00,0.36,0.50,0.8},{1,0.55,0.25,0}},1.3,1.2,0.02},
+		// 2 young, blue (Triangulum like): many red nebulae
+		{{{0.92,0.86,0.78,0.8},{0.50,0.64,1.00,1},{0.45,0.70,1.00,1.1},{1.00,0.30,0.40,1},{1,0.55,0.25,0}},0.7,3.0,0.3},
+		// 3 composite (JWST + Hubble): white core, lavender disk, violet
+		//   nebulae, glowing orange dust filaments
+		{{{1.00,0.94,0.90,1},{0.58,0.60,0.95,0.45},{0.72,0.66,1.00,1},{0.80,0.30,1.00,1.1},{1.00,0.58,0.30,0.6}},1.4,2.5,0.4},
+		// 4 infrared (Spitzer): cyan core, teal disk, green dust, orange knots
+		{{{0.60,0.95,1.00,1},{0.20,0.72,0.72,0.6},{0.25,0.85,0.65,1},{1.00,0.55,0.22,1.1},{0.35,0.95,0.45,0.5}},1.2,2.0,0.3},
+		// 5 golden with a blue ring (NGC 1512 like)
+		{{{1.00,0.80,0.45,1.1},{1.00,0.76,0.42,1},{0.55,0.58,1.00,1.1},{0.75,0.45,1.00,1},{1,0.55,0.25,0}},1.1,2.5,0.15},
+		// 6 mid infrared (JWST MIRI): orange-red dust webs, pale core
+		{{{1.00,0.88,0.65,0.9},{0.85,0.42,0.14,0.3},{1.00,0.62,0.22,0.8},{1.00,0.88,0.45,1},{1.00,0.45,0.10,1.0}},1.8,2.0,0.2},
+		// 7 starburst: pink nebulae everywhere, dusty orange core
+		{{{1.00,0.68,0.42,1.1},{0.62,0.56,0.76,0.9},{0.76,0.60,0.88,1},{1.00,0.30,0.55,1.3},{0.60,0.30,0.18,0.15}},1.5,3.5,0.6},
+	};
+	const int NT=sizeof(themes)/sizeof(Theme);
+	if(theme<0||theme>=NT)
+		theme=(int)(NT*Rand())%NT;
+	const Theme &th=themes[theme];
+	auto jit=[](double v,double d){ return clamp(v+d*(2*Rand()-1),0,1); };
+	Color *cols[5]={&g.cbulge,&g.cdisk,&g.carm,&g.chii,&g.cdust};
+	for(int i=0;i<5;i++){
+		const double *c=th.c[i];
+		double a=c[3]>0?c[3]*(0.85+0.3*Rand()):0;
+		*cols[i]=Color(jit(c[0],0.06),jit(c[1],0.06),jit(c[2],0.06),a);
+	}
+	// clusters of young stars: the arm color, mostly white
+	{
+		double w=0.4+0.3*Rand();
+		Color a=g.carm;
+		g.ccluster=Color(jit(w+(1-w)*a.red(),0.04),jit(w+(1-w)*a.green(),0.04),
+			jit(w+(1-w)*a.blue(),0.04),0.85+0.3*Rand());
+	}
+	// dust: strength, cloud shape (NABS: creased filaments, a web)
+	t->bg_random=th.dust*(0.6+0.8*Rand());
+	char buff[256];
+	// - noise type: perlin (GRADIENT) or simplex, ridged (NABS: creased
+	//   filaments, the web) more often when the dust glows
+	//   (VORONOI is left out: in the dust its clouds come out sparse)
+	bool glow=g.cdust.alpha()>0;
+	bool ridged=Rand()<(glow?0.8:0.5);
+	const char *dtype=Rand()<0.65?"GRADIENT":"SIMPLEX";
+	// - web of dust filaments between the arms: the noise amplitude and
+	//   offset (6th, 9th arguments) push it past its normal range (offset
+	//   0.3: a light web, 0.6+: dense; amplitude: denser still)
+	double start=0.5*(int)(2+4*Rand());
+	int orders=(int)(4+3.99*Rand());
+	if(Rand()<(glow?0.8:0.4))
+		sprintf(buff,"noise(%s%s,%g,%d,0.5,0.5,2,%g,4,0,%g)",dtype,ridged?"|NABS":"",
+			start,orders,0.1*(int)(10+5.99*Rand()),0.1*(int)(3+4.99*Rand()));
+	else
+		sprintf(buff,"noise(%s%s,%g,%d,0.5,0.5,2)",dtype,ridged?"|NABS":"",start,orders);
+	setSkyFunction("dust.expr",buff);
+	// star nurseries: how many, red nebula vs white clusters, shape (any
+	// noise type, ridged, squared: compact or wispy, clumped or cellular)
+	t->nova_size=clamp(th.hii*(0.6+0.8*Rand()),0,5);
+	t->nova_density=clamp(th.neb*pow(2.0,2*Rand()-1),0.005,1);
+	static const char *ntypes[]={"GRADIENT","GRADIENT|NABS","SIMPLEX","SIMPLEX|NABS",
+		"VORONOI","GRADIENT|SQR","SIMPLEX|SQR"};
+	sprintf(buff,"noise(%s,%g,%d,0.5,0.5,2)",ntypes[(int)(7*Rand())%7],
+		0.5*(int)(3+3*Rand()),(int)(2+3.99*Rand()));
+	setSkyFunction("nursery.expr",buff);
+	t->hii_ampl=0.1*(int)(8+5*Rand());
+	// milky way clouds (light = density x (1 + this)): perlin or simplex
+	// - strength as a factor, not the noise amplitude (6th argument): the
+	//   shader noise doesn't scale its offset by the amplitude (the CPU
+	//   noise does), so an amplitude other than 1 shifts the outside view
+	{
+		const char *mt=Rand()<0.6?"GRADIENT":"SIMPLEX";
+		double ms=0.5*(int)(3+3*Rand());
+		sprintf(buff,"noise(%s,%g,5,0.5,0.5,2)",mt,ms);
+		t->mw_ampl=0.1*(int)(6+8*Rand());
+	}
+	setSkyFunction("milkyway.expr",buff);
+	// spirals: some variety of shape around the preset
+	bool spiral=type==StarTree::GV_SPIRAL||type==StarTree::GV_BARRED
+		||type==StarTree::GV_FLOCCULENT||type==StarTree::GV_PECULIAR;
+	if(spiral){
+		t->twist_angle*=0.7+0.6*Rand();
+		t->center_radius=clamp(t->center_radius*(0.75+0.5*Rand()),0.1,0.6);
+		t->arm_ampl=clamp(t->noise_amplitude*(0.6+1.2*Rand()),0,2);
+		t->noise_cutoff=clamp(t->noise_cutoff+0.5*(Rand()-0.6),-0.6,0.25);
+		// out of the plane in some (as many real ones), noise stretched
+		// along the arms more in them than between them
+		t->arm_warp=Rand()<0.3?(Rand()<0.5?-1:1)*0.1*(int)(1+5*Rand()):0;
+		t->arm_lift=Rand()<0.3?0.1*(int)(1+6*Rand()):0;
+		t->arm_waves=0.5*(int)(1+5*Rand());
+		sprintf(buff,"noise(%s,%g,3,0.5,0.5,2)",Rand()<0.6?"GRADIENT":"SIMPLEX",0.5*(int)(3*Rand())-0.5);
+		setSkyFunction("arms.expr",buff);
+		t->arm_stretch=0.05*(int)(3+8*Rand());
+		t->gap_stretch=0.05*(int)(1+5*Rand());
+		t->compression=clamp(t->compression+0.2*(Rand()-0.5),0.3,0.9);
+		t->center_bias=clamp(0.3+0.6*Rand(),0,2);
+	}
+}
+
+// Galaxy::placeChild() put a nebula or system just added in its place:
+// the nebulae first, then the systems. A nebula goes after the last
+// nebula; a system after the last system, else after the last nebula
+void Galaxy::placeChild(NodeIF *n)
+{
+	int t=n->typeValue();
+	if(t!=ID_NEBULA && t!=ID_SYSTEM)
+		return;
+	NodeIF *p=n->getParent();
+	if(p && p!=this)  // (dropped into a sibling: take it out of that)
+		p->removeChild(n);
+	Object3D *o=(Object3D*)n;
+	children.remove(o);
+	Object3D *lastneb=0,*lastsys=0,*c;
+	children.ss();
+	while((c=children++)){
+		if(c->typeValue()==ID_NEBULA)
+			lastneb=c;
+		else if(c->typeValue()==ID_SYSTEM)
+			lastsys=c;
+	}
+	Object3D *after=(t==ID_NEBULA)?lastneb:(lastsys?lastsys:lastneb);
+	o->setParent(this);
+	o->set_groups(groups());
+	if(after)
+		children.add(after,o);
+	else{
+		children.ss();
+		children.push(o);
+	}
+}
+
+// Galaxy::getInstance() Generate from the menu: a galaxy of the type chosen
+// (GN_RANDOM: any), with a random seed
+NodeIF *Galaxy::getInstance(NodeIF *prev,int type)
+{
+	int gv;
+	switch(type&GN_TYPES){
+	case GN_SPIRAL:     gv=StarTree::GV_SPIRAL; break;
+	case GN_BARRED:     gv=StarTree::GV_BARRED; break;
+	case GN_FLOCCULENT: gv=StarTree::GV_FLOCCULENT; break;
+	case GN_PECULIAR:   gv=StarTree::GV_PECULIAR; break;
+	case GN_LENTICULAR: gv=StarTree::GV_LENTICULAR; break;
+	case GN_ELLIPTICAL: gv=StarTree::GV_ELLIPTICAL; break;
+	case GN_GLOBULAR:   gv=StarTree::GV_GLOBULAR; break;
+	case GN_IRREGULAR:  gv=StarTree::GV_IRREGULAR; break;
+	default:            gv=(int)(StarTree::GV_TYPES*Rand())%StarTree::GV_TYPES; break;
+	}
+	setRseed(Rand());
+	setPreset(gv);
+	randomizeLook();
+	return this;
+}
+
 NodeIF *Orbital::getInstance(){
-	return TheScene->getInstance(type());
+	// the model's file lists and prototypes go by tree type (TN_*), not by
+	// the object id (ID_GALAXY's low bits are TN_NEBULA's value)
+	TheScene->model->setType(this);
+	return TheScene->getInstance(getFlag(TN_TYPES));
 }
 
 //************************************************************
@@ -1971,6 +2260,23 @@ NodeIF *Nebula::getInstance()
 	return this;
 }
 
+// Generate from the menu: the kind chosen (GN_RANDOM: any)
+NodeIF *Nebula::getInstance(NodeIF *prev,int type)
+{
+	int kind;
+	switch(type&GN_TYPES){
+	case GN_EMISSION:   kind=0; break;
+	case GN_PILLARS:    kind=1; break;
+	case GN_REFLECTION: kind=2; break;
+	case GN_SHELL:      kind=3; break;
+	case GN_DARK:       kind=4; break;
+	default:            kind=(int)(5*Rand())%5; break;
+	}
+	setRseed(Rand());
+	randomize_type(kind);
+	return this;
+}
+
 void Nebula::save(FILE *fp)
 {
 	fprintf(fp,"%s%s",tabs,name());
@@ -1997,7 +2303,9 @@ Galaxy::Galaxy(double s) : DensityCloud(s*LY)
 	tree=new StarTree(s);
 	tree->object=this;
 	all_exclude();
-	dust_expr=milkyway_expr=0;
+	dust_expr=milkyway_expr=nursery_expr=arms_expr=0;
+	milkyway_density=false;
+	hii_s=0; hii_ok=false;
 }
 Galaxy::Galaxy(Orbital *m,double s) : DensityCloud(m,s*LY)
 {
@@ -2008,6 +2316,7 @@ Galaxy::Galaxy(Orbital *m,double s) : DensityCloud(m,s*LY)
 	tree->object=this;
 	all_exclude();
 	dust_expr=milkyway_expr=0;
+	milkyway_density=false;
 	validate();
 }
 Galaxy::~Galaxy()
@@ -2317,10 +2626,42 @@ bool Galaxy::setSampleProgram(){
 	StarTree *stars=(StarTree *)tree;
 	char frag_shader[128]="galaxy_sample.frag";
 	char vert_shader[128]="galaxy_sample.vert";
-	char defs[256]="#define SKY_ENV\n";
+	// - SKY_HII: the shape of the star nurseries from nursery.expr, as in
+	//   the outside view (the night sky shows the same nurseries)
+	static char bad_hii[MAXSTR]="";  // expression that didn't compile
+	char defs[MAXSTR+256]="#define SKY_ENV\n";
+	sky_noise_nodes.reset();
+	char hexpr[MAXSTR]="";
+	bool use_hii=addSkyNoise(nursery_expr,hexpr,"SKY_HII")>0 && strcmp(hexpr,bad_hii)!=0;
+	if(!use_hii)
+		sky_noise_nodes.reset();
+	// arm shape (SKY_ARMS): the same arms as the outside view
+	static char bad_arms[MAXSTR]="";
+	char aexpr[MAXSTR]="";
+	int na=sky_noise_nodes.size;
+	bool use_arms=addSkyNoise(arms_expr,aexpr,"SKY_ARMS")>0 && strcmp(aexpr,bad_arms)!=0;
+	if(!use_arms)
+		while(sky_noise_nodes.size>na)
+			sky_noise_nodes.size--;
+	if(sky_noise_nodes.size)
+		sprintf(defs+strlen(defs),"#define NVALS %d\n",sky_noise_nodes.size);
+	if(use_hii)
+		sprintf(defs+strlen(defs),"#define SKY_HII %s\n",hexpr);
+	if(use_arms)
+		sprintf(defs+strlen(defs),"#define SKY_ARMS %s\n",aexpr);
 	GLSLMgr::setDefString(defs);
 	GLSLMgr::loadProgram(vert_shader,frag_shader);
 	GLhandleARB program=GLSLMgr::programHandle();
+	if(!program && use_arms){
+		cout << "galaxy sample: Arm shape expression not usable in the shader: "<<aexpr<< endl;
+		strcpy(bad_arms,aexpr);
+		return setSampleProgram();
+	}
+	if(!program && use_hii){
+		cout << "galaxy sample: Star nurseries expression not usable in the shader: "<<hexpr<< endl;
+		strcpy(bad_hii,hexpr);
+		return setSampleProgram();
+	}
 	if(!program){
 		cout << "Error building galaxy sample program "<< endl;
 		return false;
@@ -2330,6 +2671,19 @@ bool Galaxy::setSampleProgram(){
 	stars->set_volume_vars(vars);
 	vars.setProgram(program);
 	vars.loadVars();
+	if(sky_noise_nodes.size){
+		CurrentScope=&exprs;
+		int pm=exprs.passmode();
+		exprs.set_passmode(2);
+		double seed=TheNoise.rseed;
+		TheNoise.rseed=0;  // as Galaxy::skyNoise()
+		for(int i=0;i<sky_noise_nodes.size;i++)
+			sky_noise_nodes[i]->setProgram();
+		TheNoise.rseed=seed;
+		exprs.set_passmode(pm);
+		if(use_hii)
+			setNurseryVars(program);
+	}
 	GLSLMgr::loadVars();
 	GLSLMgr::setProgram();
 	return true;
@@ -2382,15 +2736,49 @@ bool Galaxy::setVolumeProgram(bool stars_pass){
 			sky_noise_nodes.size--;
 		nn=nd;
 	}
+	// star nurseries: nursery.expr (SKY_HII), noise nodes after those
+	static char bad_hii[MAXSTR]="";
+	char nexpr[MAXSTR]="";
+	bool use_hii=addSkyNoise(nursery_expr,nexpr,"SKY_HII")>0;
+	if(use_hii && strcmp(nexpr,bad_hii)==0){
+		use_hii=false;
+		while(sky_noise_nodes.size>nn)
+			sky_noise_nodes.size--;
+	}
+	// arm shape: arms.expr (SKY_ARMS), noise nodes after those
+	static char bad_arms[MAXSTR]="";
+	char aexpr[MAXSTR]="";
+	int na=sky_noise_nodes.size;
+	bool use_arms=addSkyNoise(arms_expr,aexpr,"SKY_ARMS")>0;
+	if(use_arms && strcmp(aexpr,bad_arms)==0){
+		use_arms=false;
+		while(sky_noise_nodes.size>na)
+			sky_noise_nodes.size--;
+	}
+	nn=sky_noise_nodes.size;
 	if(nn>0)
 		sprintf(defs,"#define NVALS %d\n",nn);
 	if(use_dust)
 		sprintf(defs+strlen(defs),"#define SKY_DUST %s\n#define SKY_NTAB %d\n",dexpr,(int)StarTree::SKY_NTAB);
-	if(use_haze)
-		sprintf(defs+strlen(defs),"#define SKY_HAZE %s\n",hexpr);
+	if(use_haze) // (haze_light(): the light for DENSITY 1)
+		sprintf(defs+strlen(defs),milkyway_density?"#define SKY_HAZE %s\n":"#define SKY_HAZE (1.0+gv_dust2.z*(%s))\n",hexpr);
+	if(use_hii)
+		sprintf(defs+strlen(defs),"#define SKY_HII %s\n",nexpr);
+	if(use_arms)
+		sprintf(defs+strlen(defs),"#define SKY_ARMS %s\n",aexpr);
 	GLSLMgr::setDefString(defs);
 	GLSLMgr::loadProgram(vert_shader,frag_shader);
 	GLhandleARB program=GLSLMgr::programHandle();
+	if(!program && use_arms){
+		cout << "galaxy volume: Arm shape expression not usable in the shader: "<<aexpr<< endl;
+		strcpy(bad_arms,aexpr);
+		return setVolumeProgram(stars_pass);
+	}
+	if(!program && use_hii){
+		cout << "galaxy volume: Star nurseries expression not usable in the shader: "<<nexpr<< endl;
+		strcpy(bad_hii,nexpr);
+		return setVolumeProgram(stars_pass);
+	}
 	if(!program && use_haze){ // (e.g. a variable the shader doesn't have)
 		cout << "galaxy volume: Light expression not usable in the shader: "<<hexpr<< endl;
 		strcpy(bad_haze,hexpr);
@@ -2419,6 +2807,8 @@ bool Galaxy::setVolumeProgram(bool stars_pass){
 		exprs.set_passmode(pm);
 		if(use_dust)
 			stars->set_sky_dust_vars(program);
+		if(use_hii)
+			setNurseryVars(program);
 	}
 
 	GLSLMgr::pass=0;
@@ -2595,13 +2985,106 @@ void Galaxy::addNewSystem()
 //   and scale don't matter; strength: Render tab Dust). Coordinates in
 //   units of 1000 ly: start order 0 gives clouds ~1000 ly across
 //   noise gives broad dust clouds and lanes
-// - milkyway.expr: milky way light (unresolved starlight) per unit
-//   length; DENSITY is the star density (the stars always use it). The
-//   galaxy density is often nearly on/off, so noise shapes the light
+// - milkyway.expr: clumpy star clouds in the milky way light (unresolved
+//   starlight): light = star density x (1 + milkyway.expr), so a noise()
+//   around 0 shapes it (the galaxy density is often nearly on/off). Old
+//   scenes: an expression with DENSITY is the light itself (as before);
+//   DENSITY*(1+X) is read as X
 // - point coordinates as in noise.expr (fraction of the galaxy size)
 //------------------------------------------------------------
 const char *Galaxy::def_dust_expr="noise(GRADIENT,2,6,0.5,0.5,2)";
-const char *Galaxy::def_milkyway_expr="DENSITY*(1+noise(GRADIENT,2,5,0.5,0.5,2))";
+const char *Galaxy::def_milkyway_expr="noise(GRADIENT,2,5,0.5,0.5,2)";
+// - nursery.expr: shape and size of the star nurseries (red nebulae with
+//   white clusters) where the Star Nurseries regions are (Render tab):
+//   their upper range becomes the glowing clouds. Units of 1000 ly
+//   (lower start = larger clouds); only the shape matters (normalized)
+const char *Galaxy::def_nursery_expr="noise(GRADIENT,2,3,0.5,0.5,2)";
+// - arms.expr: irregular arms (bends, kinks), coordinates of the galaxy
+//   radius (1): large scale
+const char *Galaxy::def_arms_expr="noise(GRADIENT,0,3,0.5,0.5,2)";
+
+//------------------------------------------------------------
+// Galaxy::addSkyNoise() add the noise nodes of a sky expression to
+// sky_noise_nodes (ids after those already there) and make its shader
+// string; returns the number of nodes it added (0: none, no noise in it)
+//-------------------------------------------------------------
+int Galaxy::addSkyNoise(TNode *expr, char *defstr, const char *name)
+{
+	defstr[0]=0;
+	if(!expr)
+		return 0;
+	int n0=sky_noise_nodes.size;
+	expr->visit(collect_sky_noise);
+	int n=sky_noise_nodes.size;
+	if(n==n0)
+		return 0;
+	for(int i=n0;i<n;i++)
+		sky_noise_nodes[i]->id=i;
+	CurrentScope=&exprs;
+	CurrentScope->set_shader(1);
+	expr->valueString(defstr);
+	CurrentScope->set_shader(0);
+	return n-n0;
+}
+
+//------------------------------------------------------------
+// Galaxy::nurseryRange() the 5..95% range of nursery.expr over the star
+// disk, s: galaxy radius in its units (1000 ly)
+// - for each level of detail w=0..HII_LODS-1 (log2 of the highest noise
+//   frequency the shader keeps, Vertex1.w): orders are dropped at a
+//   distance as in Noise() (noise_funcs.h), which changes the range (NABS:
+//   each order adds a positive mean)
+//-------------------------------------------------------------
+void Galaxy::nurseryRange(double s)
+{
+	if(hii_ok && s==hii_s)
+		return;
+	const int N=500;
+	Point pts[N];
+	unsigned int h=12345;
+	auto rnd=[&](){ h=h*1664525u+1013904223u; return (h>>8)/16777216.0; };
+	for(int i=0;i<N;i++){
+		double x=1.6*rnd()-0.8, z=1.6*rnd()-0.8, y=0.03*(rnd()-0.5);
+		pts[i]=Point(x,3*y,z)*s;
+	}
+	int pm=exprs.passmode();
+	exprs.set_passmode(2);
+	bool ls=TNnoise::lod_set, lg=TNnoise::lod_gpu;
+	double lsave=TNnoise::lod_order;
+	TNnoise::lod_set=true;
+	TNnoise::lod_gpu=true;
+	std::vector<double> v;
+	v.reserve(N);
+	for(int l=0;l<HII_LODS;l++){
+		TNnoise::lod_order=l;
+		v.clear();
+		for(int i=0;i<N;i++)
+			v.push_back(skyNoise(nursery_expr,pts[i]));
+		std::sort(v.begin(),v.end());
+		double lo=v[(int)(0.05*N)], hi=v[(int)(0.95*N)];
+		hii_rng[2*l]=(float)lo;
+		hii_rng[2*l+1]=(float)(1.0/std::max(hi-lo,1e-6));
+	}
+	TNnoise::lod_set=ls;
+	TNnoise::lod_gpu=lg;
+	TNnoise::lod_order=lsave;
+	exprs.set_passmode(pm);
+	hii_s=s;
+	hii_ok=true;
+}
+
+//------------------------------------------------------------
+// Galaxy::setNurseryVars() nursery.expr range uniforms (SKY_HII)
+//-------------------------------------------------------------
+void Galaxy::setNurseryVars(GLhandleARB program)
+{
+	if(!nursery_expr)
+		return;
+	StarTree *t=(StarTree*)tree;
+	double R=t->model_radius();
+	nurseryRange(R/(1000.0*LY));
+	glUniform1fvARB(glGetUniformLocationARB(program,"gv_hiir[0]"),2*HII_LODS,hii_rng);
+}
 
 //------------------------------------------------------------
 // Galaxy::skyNoise() evaluate a night sky expression at p
@@ -2664,10 +3147,99 @@ void Galaxy::setSkyFunction(const char *name, char *expr)
 		var->eval();
 		if(!strcmp(name,"dust.expr"))
 			dust_expr=var->right;
+		else if(!strcmp(name,"nursery.expr")){
+			nursery_expr=var->right;
+			hii_ok=false;
+		}
+		else if(!strcmp(name,"arms.expr"))
+			arms_expr=var->right;
 		else
-			milkyway_expr=var->right;
+			milkywayForm(var);
 	}
 	((StarTree*)tree)->sky_invalidate();
+}
+
+//------------------------------------------------------------
+// Galaxy::milkywayForm() milkyway.expr: the old form DENSITY*(1+X) becomes
+// X (light = density x (1 + X) in the code); any other expression with
+// DENSITY is kept as the light itself (milkyway_density)
+//-------------------------------------------------------------
+void Galaxy::milkywayForm(TNvar *var)
+{
+	char buff[MAXSTR];
+	buff[0]=0;
+	TNode *expr=var->getExprNode();
+	if(!expr)
+		expr=var->right;
+	if(expr)
+		expr->valueString(buff);
+	// (no blanks: the string as written may have them)
+	char s[MAXSTR];
+	int n=0;
+	for(char *c=buff;*c && n<MAXSTR-1;c++)
+		if(*c!=' ' && *c!='\t' && *c!='\n' && *c!='\r')
+			s[n++]=*c;
+	s[n]=0;
+	const char *pre="DENSITY*(1+";
+	int lp=strlen(pre);
+	if(n>lp+1 && !strncmp(s,pre,lp) && s[n-1]==')'){
+		// the inside must be one balanced expression
+		int depth=0;
+		bool ok=true;
+		for(int i=lp;i<n-1;i++){
+			if(s[i]=='(') depth++;
+			else if(s[i]==')' && --depth<0){ ok=false; break; }
+		}
+		if(ok && depth==0){
+			s[n-1]=0;
+			var->setExpr(s+lp);
+			var->applyExpr();
+			var->eval();
+		}
+	}
+	// K*f(...): K becomes the Ampl (Structure tab), the expression f(...)
+	{
+		buff[0]=0;
+		expr=var->getExprNode();
+		if(!expr)
+			expr=var->right;
+		if(expr)
+			expr->valueString(buff);
+		n=0;
+		for(char *c=buff;*c && n<MAXSTR-1;c++)
+			if(*c!=' ' && *c!='\t' && *c!='\n' && *c!='\r')
+				s[n++]=*c;
+		s[n]=0;
+		char *end=0;
+		double k=strtod(s,&end);
+		if(end && end>s && *end=='*' && isalpha(end[1]) && s[n-1]==')'){
+			// the rest must be one call: its first '(' closes at the end
+			char *f=end+1;
+			char *p=strchr(f,'(');
+			int depth=0;
+			bool one=p!=0;
+			for(char *c=p;one && *c;c++){
+				if(*c=='(') depth++;
+				else if(*c==')' && --depth==0 && c[1]) one=false;
+			}
+			if(one && strstr(f,"DENSITY")==0){
+				var->setExpr(f);
+				var->applyExpr();
+				var->eval();
+				StarTree *t=(StarTree*)tree;
+				if(t)
+					t->mw_ampl*=k;
+			}
+		}
+	}
+	milkyway_expr=var->right;
+	buff[0]=0;
+	expr=var->getExprNode();
+	if(!expr)
+		expr=var->right;
+	if(expr)
+		expr->valueString(buff);
+	milkyway_density=strstr(buff,"DENSITY")!=0;
 }
 
 //------------------------------------------------------------
@@ -2711,13 +3283,25 @@ void Galaxy::set_vars()
 	TSET("sky.exposure",sky_exposure);
 	TSET("sky.stars",sky_stars);
 	TSET("sky.band",sky_band);
+	TSET("milkyway.ampl",mw_ampl);
+	TSET("nursery.ampl",hii_ampl);
+	TSET("arms.warp",arm_warp);
+	TSET("arms.lift",arm_lift);
+	TSET("arms.stretch",arm_stretch);
+	TSET("gaps.stretch",gap_stretch);
+	TSET("arms.width",arm_widthc);
+	TSET("arms.waves",arm_waves);
+	TSET("arms.ampl",arm_ampl);
 	// outside view model (always saved: an old file without it gets a type
 	// inferred from the shape settings, see get_vars())
 	exprs.set_var("galaxy.type",(double)tree_mgr->gv.type,1);
+	exprs.set_var("render.steps",(double)tree_mgr->gv.steps,tree_mgr->gv.steps!=tree_defs->gv.steps);
 	CSET("color.core",tree_mgr->gv.cbulge,tree_defs->gv.cbulge);
 	CSET("color.disk",tree_mgr->gv.cdisk,tree_defs->gv.cdisk);
 	CSET("color.arms",tree_mgr->gv.carm,tree_defs->gv.carm);
 	CSET("color.nursery",tree_mgr->gv.chii,tree_defs->gv.chii);
+	CSET("color.dust",tree_mgr->gv.cdust,tree_defs->gv.cdust);
+	exprs.set_var("color.clusters",tree_mgr->gv.ccluster,1); // (always: older files have none)
 }
 
 //------------------------------------------------------------
@@ -2755,8 +3339,23 @@ void Galaxy::get_vars()
 		var=addExprVar("milkyway.expr",def_milkyway_expr);
 	if(var){
 		var->eval();
-		milkyway_expr=var->right;
+		milkywayForm(var);
 	}
+	var=exprs.getVar((char*)"nursery.expr");
+	if(!var)
+		var=addExprVar("nursery.expr",def_nursery_expr);
+	if(var){
+		var->eval();
+		nursery_expr=var->right;
+	}
+	var=exprs.getVar((char*)"arms.expr");
+	if(!var)
+		var=addExprVar("arms.expr",def_arms_expr);
+	if(var){
+		var->eval();
+		arms_expr=var->right;
+	}
+	hii_ok=false;
 	TDGET("near.size",fgpt1);
 	TDGET("far.size",bgpt1);
 	TDGET("far.density",bg_density);
@@ -2768,6 +3367,8 @@ void Galaxy::get_vars()
 	TDGET("variability",fg_random);
 	TDGET("sky.exposure",sky_exposure);
 	TDGET("sky.stars",sky_stars);
+	if(exprs.get_local("render.steps",Td))
+		tree_mgr->gv.steps=clamp(Td.s,16,256);
 	if(exprs.get_local("galaxy.type",Td))
 		tree_mgr->gv.type=(int)clamp(Td.s,0,StarTree::GV_TYPES-1);
 	else
@@ -2776,7 +3377,28 @@ void Galaxy::get_vars()
 	if(exprs.get_local("color.disk",Td)) tree_mgr->gv.cdisk=Td.c;
 	if(exprs.get_local("color.arms",Td)) tree_mgr->gv.carm=Td.c;
 	if(exprs.get_local("color.nursery",Td)) tree_mgr->gv.chii=Td.c;
+	if(exprs.get_local("color.dust",Td)) tree_mgr->gv.cdust=Td.c;
+	// clusters: older files have none (the arm color halfway to white)
+	if(exprs.get_local("color.clusters",Td))
+		tree_mgr->gv.ccluster=Td.c;
+	else{
+		Color a=tree_mgr->gv.carm;
+		tree_mgr->gv.ccluster=Color(0.5+0.5*a.red(),0.5+0.5*a.green(),0.5+0.5*a.blue(),1);
+	}
 	TDGET("sky.band",sky_band);
+	TDGET("milkyway.ampl",mw_ampl);
+	TDGET("nursery.ampl",hii_ampl);
+	TDGET("arms.warp",arm_warp);
+	TDGET("arms.lift",arm_lift);
+	TDGET("arms.stretch",arm_stretch);
+	TDGET("gaps.stretch",gap_stretch);
+	TDGET("arms.width",arm_widthc);
+	TDGET("arms.waves",arm_waves);
+	// arm shape Ampl: old files the noise amplitude (it scaled the bend)
+	if(exprs.get_local("arms.ampl",Td))
+		tree_mgr->arm_ampl=Td.s;
+	else
+		tree_mgr->arm_ampl=tree_mgr->noise_amplitude;
 }
 
 //************************************************************

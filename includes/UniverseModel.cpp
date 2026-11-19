@@ -486,6 +486,32 @@ ModelSym* UniverseModel::getTypeSymbol(int type){
 		return new ModelSym("3D",type);
 	case GN_VOL:
 		return new ModelSym("Vol",type);
+	case GN_SPIRAL:
+		return new ModelSym("Spiral",type);
+	case GN_BARRED:
+		return new ModelSym("Barred",type);
+	case GN_FLOCCULENT:
+		return new ModelSym("Flocculent",type);
+	case GN_PECULIAR:
+		return new ModelSym("Peculiar",type);
+	case GN_LENTICULAR:
+		return new ModelSym("Lenticular",type);
+	case GN_ELLIPTICAL:
+		return new ModelSym("Elliptical",type);
+	case GN_GLOBULAR:
+		return new ModelSym("Globular",type);
+	case GN_IRREGULAR:
+		return new ModelSym("Irregular",type);
+	case GN_EMISSION:
+		return new ModelSym("Emission",type);
+	case GN_PILLARS:
+		return new ModelSym("Pillars",type);
+	case GN_REFLECTION:
+		return new ModelSym("Reflection",type);
+	case GN_SHELL:
+		return new ModelSym("Shell",type);
+	case GN_DARK:
+		return new ModelSym("Dark",type);
   }
 }
 std::string UniverseModel::typeSymbol(int type){
@@ -510,6 +536,8 @@ bool UniverseModel::hasTypeList(int type){
 	case TN_TEXTURE:
 	case TN_ASTEROID:
 	case TN_CLOUDS:
+	case TN_GALAXY:
+	case TN_NEBULA:
 		return true;
 	}
 }
@@ -520,6 +548,25 @@ void UniverseModel::getTypeList(int type,LinkedList<ModelSym*>&list)
 {
 	switch(type&TN_TYPES){
 	default:
+		break;
+	case TN_GALAXY:
+		list.add(getTypeSymbol(GN_RANDOM));
+		list.add(getTypeSymbol(GN_SPIRAL));
+		list.add(getTypeSymbol(GN_BARRED));
+		list.add(getTypeSymbol(GN_FLOCCULENT));
+		list.add(getTypeSymbol(GN_PECULIAR));
+		list.add(getTypeSymbol(GN_LENTICULAR));
+		list.add(getTypeSymbol(GN_ELLIPTICAL));
+		list.add(getTypeSymbol(GN_GLOBULAR));
+		list.add(getTypeSymbol(GN_IRREGULAR));
+		break;
+	case TN_NEBULA:
+		list.add(getTypeSymbol(GN_RANDOM));
+		list.add(getTypeSymbol(GN_EMISSION));
+		list.add(getTypeSymbol(GN_PILLARS));
+		list.add(getTypeSymbol(GN_REFLECTION));
+		list.add(getTypeSymbol(GN_SHELL));
+		list.add(getTypeSymbol(GN_DARK));
 		break;
 	case TN_MOON:
 		list.add(getTypeSymbol(GN_RANDOM));

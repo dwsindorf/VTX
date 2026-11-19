@@ -25,7 +25,6 @@ protected:
 	// properties tab controls
 
 	SliderCtrl *SizeSlider;
-	SliderCtrl *CellSizeSlider;
 	SliderCtrl *OriginXSlider;
 	SliderCtrl *OriginYSlider;
 	SliderCtrl *OriginZSlider;
@@ -65,9 +64,14 @@ protected:
 
 	// density tab controls
 
-	SliderCtrl *AmplitudeSlider;
 	SliderCtrl *GradientSlider;
-	SliderCtrl *CutoffSlider;
+	SliderCtrl *ArmWidthSlider;
+	SliderCtrl *ArmWavesSlider;
+	SliderCtrl *ArmAmplSlider;
+	SliderCtrl *ArmWarpSlider;
+	SliderCtrl *ArmLiftSlider;
+	SliderCtrl *ArmStretchSlider;
+	SliderCtrl *GapStretchSlider;
 	SliderCtrl *DensitySlider;
 
 
@@ -81,6 +85,9 @@ protected:
 	SliderCtrl	*NovaDensitySlider;
 	SliderCtrl	*FarDensitySlider;
 	SliderCtrl	*FarRandomSlider;
+	SliderCtrl	*StepsSlider;
+	SliderCtrl	*MilkyWayAmplSlider;
+	SliderCtrl	*NurseryAmplSlider;
 	SliderCtrl	*SkyExposureSlider;
 	SliderCtrl	*SkyStarsSlider;
 	SliderCtrl	*SkyBandSlider;
@@ -89,6 +96,8 @@ protected:
 	ExprTextCtrl *DustExpr;
 	wxStaticText *TypeLabel;
 	ExprTextCtrl *MilkyWayExpr;
+	ExprTextCtrl *NurseryExpr;
+	ExprTextCtrl *ArmsExpr;
 
 	wxButton *colors[NUM_COLORS];
 
@@ -97,6 +106,8 @@ protected:
 	ColorSlider *CDiskSlider;
 	ColorSlider *CArmsSlider;
 	ColorSlider *CNurserySlider;
+	ColorSlider *CDustSlider;
+	ColorSlider *CClusterSlider;
 
 	void set_view(int t,double x,double y,double z);
 	Point viewpoint;
@@ -128,7 +139,6 @@ public:
 
 	~VtxGalaxyTabs(){
 		delete SizeSlider;
-		delete CellSizeSlider;
 		delete OriginXSlider;
 		delete OriginYSlider;
 		delete OriginZSlider;
@@ -147,9 +157,14 @@ public:
 		delete TwistAngleSlider;
 		delete CompressionSlider;
 		delete CtrBiasSlider;
-		delete AmplitudeSlider;
 		delete GradientSlider;
-		delete CutoffSlider;
+		delete ArmWidthSlider;
+		delete ArmWavesSlider;
+		delete ArmAmplSlider;
+		delete ArmWarpSlider;
+		delete ArmLiftSlider;
+		delete ArmStretchSlider;
+		delete GapStretchSlider;
 		delete DensitySlider;
 		delete NearSizeSlider;
 		delete NearMaxSlider;
@@ -160,10 +175,15 @@ public:
 		delete SkyExposureSlider;
 		delete SkyStarsSlider;
 		delete SkyBandSlider;
+		delete StepsSlider;
+		delete MilkyWayAmplSlider;
+		delete NurseryAmplSlider;
 		delete CCoreSlider;
 		delete CDiskSlider;
 		delete CArmsSlider;
 		delete CNurserySlider;
+		delete CDustSlider;
+		delete CClusterSlider;
 		delete temp_state;
 	}
 
@@ -181,7 +201,6 @@ public:
 	DEFINE_SLIDER_EVENTS(ViewRadius)
 
 	DEFINE_SLIDER_EVENTS(Size)
-	DEFINE_SLIDER_EVENTS(CellSize)
 	DEFINE_SLIDER_EVENTS(RotationX)
 	DEFINE_SLIDER_EVENTS(RotationY)
 	DEFINE_SLIDER_EVENTS(RotationZ)
@@ -196,9 +215,14 @@ public:
 	DEFINE_SLIDER_EVENTS(Compression)
 	DEFINE_SLIDER_EVENTS(CtrBias)
 
-	DEFINE_SLIDER_EVENTS(Amplitude)
 	DEFINE_SLIDER_EVENTS(Gradient)
-	DEFINE_SLIDER_EVENTS(Cutoff)
+	DEFINE_SLIDER_RENDER_EVENTS(ArmWidth)
+	DEFINE_SLIDER_RENDER_EVENTS(ArmWaves)
+	DEFINE_SLIDER_RENDER_EVENTS(ArmAmpl)
+	DEFINE_SLIDER_RENDER_EVENTS(ArmWarp)
+	DEFINE_SLIDER_RENDER_EVENTS(ArmLift)
+	DEFINE_SLIDER_RENDER_EVENTS(ArmStretch)
+	DEFINE_SLIDER_RENDER_EVENTS(GapStretch)
 	DEFINE_SLIDER_EVENTS(Density)
 
 	DEFINE_SLIDER_RENDER_EVENTS(NearSize)
@@ -206,6 +230,9 @@ public:
 	DEFINE_SLIDER_RENDER_EVENTS(FarSize)
 	DEFINE_SLIDER_RENDER_EVENTS(FarDensity)
 	DEFINE_SLIDER_RENDER_EVENTS(FarRandom)
+	DEFINE_SLIDER_RENDER_EVENTS(Steps)
+	DEFINE_SLIDER_RENDER_EVENTS(MilkyWayAmpl)
+	DEFINE_SLIDER_RENDER_EVENTS(NurseryAmpl)
 
 	DEFINE_SLIDER_RENDER_EVENTS(NearRandom)
 #define DEFINE_GALAXY_COLOR_EVENTS(NAME,VAR) \
@@ -233,6 +260,8 @@ public:
 	DEFINE_GALAXY_COLOR_EVENTS(CDisk,cdisk)
 	DEFINE_GALAXY_COLOR_EVENTS(CArms,carm)
 	DEFINE_GALAXY_COLOR_EVENTS(CNursery,chii)
+	DEFINE_GALAXY_COLOR_EVENTS(CDust,cdust)
+	DEFINE_GALAXY_COLOR_EVENTS(CCluster,ccluster)
 	DEFINE_SLIDER_RENDER_EVENTS(NovaSize)
 	DEFINE_SLIDER_RENDER_EVENTS(NovaDensity)
 	DEFINE_SLIDER_RENDER_EVENTS(SkyExposure)
@@ -247,6 +276,7 @@ public:
     void OnViewObj(wxCommandEvent& event);
 
 	void OnSpiral(wxCommandEvent& event);
+    void setPreset(int gv);
 	void OnIrregular(wxCommandEvent& event);
 	void OnBarred(wxCommandEvent& event);
 	void OnGlobular(wxCommandEvent& event);

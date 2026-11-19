@@ -16,6 +16,7 @@
 
 #include "VtxSceneDialog.h"
 #include "OrbitalClass.h"
+static void placeInGalaxy(NodeIF *n);
 #include "UniverseModel.h"
 #include "FileUtil.h"
 #include "FrameClass.h"
@@ -410,6 +411,7 @@ void VtxSceneDialog::OnTreeMenuSelect(wxTreeEvent&event){
 			cout<<"add to tree "<<newobj<<endl;
 #endif
 			newobj=addToTree(newobj,id);
+			placeInGalaxy(newobj);
 			if(newobj->newViewObj()){
 				ObjectNode *obj=newobj;
 				TheScene->set_viewobj(obj);
@@ -469,6 +471,18 @@ void VtxSceneDialog::removeMenuFile(int menu_id){
 //-------------------------------------------------------------
 // VtxSceneDialog::OnTreeSelect() event handler for tree node select
 //-------------------------------------------------------------
+// placeInGalaxy() a nebula or system added to a galaxy: in order (the
+// nebulae first, then the systems; the tree is rebuilt after)
+static void placeInGalaxy(NodeIF *n){
+	if(!n || (n->typeValue()!=ID_NEBULA && n->typeValue()!=ID_SYSTEM))
+		return;
+	NodeIF *p=n->getParent();
+	while(p && p->typeValue()!=ID_GALAXY)
+		p=p->getParent();
+	if(p)
+		((Galaxy*)p)->placeChild(n);
+}
+
 void VtxSceneDialog::OnTreeSelect(wxTreeEvent&event){
 	if(rebuilding)
 		return;
@@ -567,6 +581,7 @@ void VtxSceneDialog::OnEndDrag(wxTreeEvent&event){
 		NodeIF *newobj=TheScene->open_node(dst,path);
 		//wxTreeItemId itemId=addToTree(newobj, dstId);
 		newobj=addToTree(newobj, dstId);
+		placeInGalaxy(newobj);
 
 		//cout << "drop " << event.GetKeyEvent().ControlDown() << endl;
 		if(!copying)

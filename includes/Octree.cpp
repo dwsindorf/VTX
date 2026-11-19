@@ -1094,6 +1094,15 @@ StarTree::StarTree(double s) : DensityTree(s,LY)
 	sky_exposure=0;
 	sky_stars=4;  // more visible stars without a longer exposure (brighter band)
 	sky_band=1;
+	mw_ampl=1;
+	hii_ampl=1;
+	arm_warp=0;
+	arm_lift=0;
+	arm_stretch=0.1;
+	gap_stretch=0.1;
+	arm_widthc=-1;
+	arm_waves=1;
+	arm_ampl=1;
 	sky_list=0;
 	sky_nstars=0;
 	sky_samples=0;
@@ -1151,9 +1160,12 @@ StarTree::GalaxyModel::GalaxyModel()
 	cdisk =Color(0.62,0.70,0.90,1); // (also the haze between the arms)
 	carm  =Color(0.56,0.67,0.92,1);
 	chii  =Color(0.88,0.34,0.45,1);
+	cdust =Color(1.00,0.55,0.25,0); // (off: dust only absorbs)
+	ccluster=Color(0.78,0.84,0.96,1); // (was the arm color halfway to white)
 }
 
 static bool invert4(const double m[16], double inv[16]);
+#define DUST_GLOW 0.12 // dust glow (color.dust) for brightness 1
 //-------------------------------------------------------------
 // StarTree::set_volume_vars() galaxy_vol.frag uniforms
 //-------------------------------------------------------------
@@ -1244,8 +1256,15 @@ void StarTree::volume_model(GalaxyModel &g)
 	// Way Bright the haze of unresolved young stars (arms, between them)
 	g.gain*=pow(2.0,0.35*clamp(sky_exposure,0,10));
 	g.young*=sqrt(std::max(sky_band,0.0));
-	g.warp*=noise_amplitude;
-	g.arm_width=clamp(g.arm_width+0.5*noise_cutoff,0.04,0.4);
+	g.warp*=arm_ampl;
+	// Density tab Width (0.1..1: 0.04..0.4 of the arm spacing); old files,
+	// presets: from noise.cutoff, wider (+) or narrower (-: down to a fifth)
+	if(arm_widthc>0)
+		g.arm_width=0.4*arm_widthc;
+	else if(noise_cutoff>=0)
+		g.arm_width=clamp(g.arm_width+0.5*noise_cutoff,0.04,0.4);
+	else
+		g.arm_width=std::max(g.arm_width*(1+0.8*noise_cutoff),0.02);
 	g.dust*=bg_random;
 	if(t==GV_IRREGULAR)
 		g.dust*=0.2;
@@ -1263,12 +1282,21 @@ void StarTree::volume_model(GalaxyModel &g)
 	if(t==GV_LENTICULAR)
 		g.hii=0;
 	// component colors: the alpha of each is its brightness
-	Color *cols[4]={&g.cbulge,&g.cdisk,&g.carm,&g.chii};
-	for(int i=0;i<4;i++){
+	Color *cols[6]={&g.cbulge,&g.cdisk,&g.carm,&g.chii,&g.cdust,&g.ccluster};
+	for(int i=0;i<6;i++){
 		Color &c=*cols[i];
 		double a=clamp(c.alpha(),0,4);
+		if(i==4) // dust glow: per unit of dust (Dust ~ gv_dust.x)
+			a*=DUST_GLOW;
 		c=Color(c.red()*a,c.green()*a,c.blue()*a,1);
 	}
+}
+
+double StarTree::arm_width_value()
+{
+	GalaxyModel g;
+	volume_model(g);
+	return clamp(g.arm_width/0.4,0.1,1.0);
 }
 
 void StarTree::set_volume_vars(GLSLVarMgr &vars)
@@ -1288,11 +1316,15 @@ void StarTree::set_volume_vars(GLSLVarMgr &vars)
 	vars.newFloatVec("gv_view",(float)g.gain,(float)g.stretch,(float)g.arm_radius,(float)g.knots);
 	// dust.expr clouds: galaxy radius in dust units, pixel angle
 	double hpix=TheScene->window_height>0?TheScene->window_height:500;
-	vars.newFloatVec("gv_dust2",(float)(R/(1000.0*LY)),(float)(RPD*TheScene->fov/hpix),0.0f,0.0f);
+	vars.newFloatVec("gv_shape",(float)arm_warp,(float)arm_lift,(float)arm_stretch,(float)gap_stretch);
+	vars.newFloatVec("gv_shape2",(float)arm_waves,0.0f,0.0f,0.0f);
+	vars.newFloatVec("gv_dust2",(float)(R/(1000.0*LY)),(float)(RPD*TheScene->fov/hpix),(float)mw_ampl,(float)hii_ampl);
 	vars.newFloatVec("gv_cbulge",(float)g.cbulge.red(),(float)g.cbulge.green(),(float)g.cbulge.blue());
 	vars.newFloatVec("gv_cdisk",(float)g.cdisk.red(),(float)g.cdisk.green(),(float)g.cdisk.blue());
 	vars.newFloatVec("gv_carm",(float)g.carm.red(),(float)g.carm.green(),(float)g.carm.blue());
 	vars.newFloatVec("gv_chii",(float)g.chii.red(),(float)g.chii.green(),(float)g.chii.blue());
+	vars.newFloatVec("gv_cdust",(float)g.cdust.red(),(float)g.cdust.green(),(float)g.cdust.blue());
+	vars.newFloatVec("gv_ccluster",(float)g.ccluster.red(),(float)g.ccluster.green(),(float)g.ccluster.blue());
 }
 
 //-------------------------------------------------------------
@@ -1775,6 +1807,7 @@ void StarTree::set_vol_stars_vars(GLSLVarMgr &vars)
 	// brightness, size of the dim stars (Far), of the bright stars (Near),
 	// size variability
 	vars.newFloatVec("gv_stars",(float)(0.6*vstars_fade),(float)bgpt1,(float)fgpt1,(float)fg_random);
+	vars.newFloatVar("gv_scol",(float)color_mix); // star colors as in the night sky
 }
 
 //-------------------------------------------------------------
@@ -2079,7 +2112,14 @@ void StarTree::march_sky()
 				// milky way expression, anti-aliased like the color
 				TNnoise::lod_set=true;
 				// milky way light (stars use the density)
-				v[5]=g->milkyway_expr?(float)clamp(g->skyNoise(g->milkyway_expr,pf),0,1e3):v[0];
+				// - milkyway.expr: clumps, light=density x (1+expr); old form
+				//   (with DENSITY): the light itself
+				if(!g->milkyway_expr)
+					v[5]=v[0];
+				else{
+					double e=g->skyNoise(g->milkyway_expr,pf);
+					v[5]=(float)clamp(g->milkyway_density?e:dns*clamp(1+0.4*(1+mw_ampl*e),0,3),0,1e3); // (as haze_light() in galaxy_model.h: the same clouds inside and out; strong web settings dim the band but never remove it)
+				}
 				TNnoise::lod_set=false;
 				esum+=v[5]*dm; // (the expression's own scale: see compose_sky())
 				dsum2+=dns*dm;
@@ -2145,8 +2185,10 @@ void StarTree::march_sky()
 	//   samples there: every noise order adds a positive mean, so the range
 	//   depends on the orders used. The cloud amount is scaled to the
 	//   full-order mean, so unresolved distant dust averages out
-	// - amplitude, offset, UNS and NORM don't change the result (an affine
-	//   change of the expression is normalized away); only its shape does
+	// - the noise amplitude and offset arguments are left out of the range
+	//   (TNnoise::plain): they push the dust past it, more clouds and the
+	//   web between the arms (galaxy_model.h DustN). UNS, NORM and factors
+	//   outside noise() don't change the result (normalized away)
 	{
 		const int NSTAT=3000;   // full-order statistics points
 		const int NSTEP=600;    // points per distance step
@@ -2174,9 +2216,11 @@ void StarTree::march_sky()
 			vals.clear();
 			TNnoise::lod_set=!full;
 			TNnoise::lod_order=lod;
+			TNnoise::plain=true;
 			for(int n=0;n<np && n<(int)pts.size();n++)
 				vals.push_back((float)(g->dust_expr?g->skyNoise(g->dust_expr,pts[n])
 				                                   :sky_dust_noise(pts[n],full?20:lod)));
+			TNnoise::plain=false;
 			TNnoise::lod_set=false;
 		};
 		auto range=[](std::vector<float> &vals, double &lo, double &hi){
@@ -2279,8 +2323,10 @@ void StarTree::make_dust_table(Galaxy *g, std::vector<Point> &pts, double lo, do
 		TNnoise::lod_set=true;
 		TNnoise::lod_gpu=true;
 		TNnoise::lod_order=w;
+		TNnoise::plain=true; // (range without amplitude and offset)
 		for(int n=0;n<NP && n<(int)pts.size();n++)
 			vals.push_back((float)g->skyNoise(g->dust_expr,pts[n]));
+		TNnoise::plain=false;
 		TNnoise::lod_set=false;
 		TNnoise::lod_gpu=false;
 		std::vector<float> s=vals;

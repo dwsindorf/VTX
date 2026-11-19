@@ -12,14 +12,18 @@
 //             yellow star)
 uniform vec3 gv_eye;    // eye (normalized galaxy coordinates)
 uniform vec4 gv_stars;  // brightness, size of dim stars, size of bright stars, size variability
+uniform float gv_scol;  // color mix (color.mix, as in the night sky): 0.7+ full color
 varying vec4 SColor;
 
 #include "galaxy_model.h"
 
 void main(void) {
-	gl_Position = ftransform();
 	T=int(gv_type.x+0.5);
 	vec3 p=gl_Vertex.xyz*gv_iR;
+	// (Density tab Warp, Lift: the stars follow the disk out of its plane)
+	float wy=(T==0||T==4||T==6)?0.0:warp_y(p.xz);
+	p.y+=wy;
+	gl_Position=gl_ModelViewProjectionMatrix*vec4(gl_Vertex.xyz+vec3(0.0,wy/gv_iR,0.0),gl_Vertex.w);
 	vec3 e=galaxy(p);
 	float lum=gl_MultiTexCoord0.x;
 	float tint=gl_MultiTexCoord0.y;
@@ -27,10 +31,24 @@ void main(void) {
 	float vis=comp>0.5?0.6:1.0;
 	if(comp<0.5 && T!=0 && T!=4 && T!=5)
 		vis=0.1+2.2*Arms;           // young stars in the arms
-	// color of the local light, toward white; some random spread
+	// star type color: a random pick from the night sky palette (star_colors[]
+	// in Octree.cpp), tinted by the color of the local light (bluer in the
+	// arms, yellower in the bulge), toward white by Color mix as inside
 	float mx=max(e.r,max(e.g,e.b));
-	vec3 c=mx>0.0?e/mx:vec3(1.0);
-	c=mix(c,vec3(1.0),0.35+0.3*tint);
+	vec3 cl=mx>0.0?e/mx:vec3(1.0);
+	vec3 pal[14]=vec3[14](
+		vec3(1.0,1.0,1.0),vec3(1.0,1.0,0.9),vec3(1.0,1.0,0.8),vec3(1.0,1.0,0.7),
+		vec3(1.0,1.0,0.6),vec3(1.0,1.0,0.5),vec3(1.0,1.0,0.4),vec3(1.0,1.0,0.3),
+		vec3(1.0,0.8,0.6),vec3(1.0,0.7,0.6),vec3(1.0,0.7,1.0),vec3(1.0,0.7,0.9),
+		vec3(0.4,0.8,1.0),vec3(0.7,0.7,1.0));
+	int ci=int(clamp(fract(tint*7.31+0.137)*14.0,0.0,13.0));
+	vec3 c=pal[ci]*mix(vec3(1.0),cl,0.5);
+	c/=max(c.r,max(c.g,c.b));
+	c=mix(c,vec3(1.0),1.0-clamp(0.3+gv_scol,0.0,1.0));
+	// stars are added over the bright disk light, which whitens them: more
+	// saturation (below gray channels can be negative: on a float buffer
+	// they take a little of the background's other colors)
+	c=mix(vec3(dot(c,vec3(0.3333))),c,2.2);
 	// dust between the star and the eye (a few samples inside the bounds)
 	vec3 d=gv_eye-p;
 	float len=length(d);
@@ -55,7 +73,8 @@ void main(void) {
 	base*=kind>0.5?near:sqrt(near);
 	float sz=base*(0.8+0.6*sqrt(min(b,2.0)))*(1.0+0.6*gv_stars.w*(tint-0.5));
 	gl_PointSize=clamp(sz,1.0,9.0);
-	SColor=vec4(c*att*clamp(b,0.0,1.5)*step(0.01,base),1.0); // size 0: none
+	// brightness above 1 shows as size (above): clipping would whiten the color
+	SColor=vec4(c*att*clamp(b,0.0,1.0)*step(0.01,base),1.0); // size 0: none
 	if(kind>1.5){ // the selected star
 		gl_PointSize=clamp(3.0*max(sz,3.0),12.0,24.0);
 		SColor=vec4(1.5,1.3,0.1,1.0);

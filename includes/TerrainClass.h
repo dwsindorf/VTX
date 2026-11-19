@@ -196,6 +196,10 @@ public:
 	// lod_set with the pixel shader's rule (noise_funcs.h Noise()): orders
 	// limited to lod_order-log2(L^start), faded out over orders 1..-1
 	static bool   lod_gpu;
+	// plain: the amplitude and offset arguments (6th, 9th) are ignored, for
+	// range calibration of an expression whose amplitude and offset are
+	// meant to act beyond its normal range (galaxy dust.expr: the web)
+	static bool   plain;
 
 	double mn,mx,ma,mb;
     int type;

@@ -35,6 +35,7 @@ protected:
 	SliderCtrl *ViewRadiusSlider;
 	SliderCtrl *ViewThetaSlider;
 	SliderCtrl *ViewPhiSlider;
+	wxCheckBox *OppositeCheck;
 	ExprTextCtrl *GasExpr;
 	ExprTextCtrl *DustExpr;
 	ExprTextCtrl *WarpExpr;
@@ -144,6 +145,7 @@ public:
 
 	void OnChangedExpr(wxCommandEvent& event);
 	void OnPreset(wxCommandEvent& event);
+	void OnRandomSeed(wxCommandEvent& event);
 	void OnViewButton(wxCommandEvent& event);
 
 #define DEFINE_NEBULA_COLOR_EVENTS(NAME,VAR) \

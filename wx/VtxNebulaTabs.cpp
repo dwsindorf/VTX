@@ -42,6 +42,7 @@ enum {
 	ID_EXPOSURE_TEXT,
 	ID_SEED_SLDR,
 	ID_SEED_TEXT,
+	ID_SEED_RANDOM,
 	ID_SHELL_SLDR,
 	ID_SHELL_TEXT,
 	ID_RINGS_SLDR,
@@ -71,6 +72,7 @@ enum {
 	ID_PRESET_LAST=ID_PRESET+4,
 	ID_VIEWBTN,      // + view (6)
 	ID_VIEWBTN_LAST=ID_VIEWBTN+5,
+	ID_OPPOSITE,
 	ID_CGAS_SLDR,
 	ID_CGAS_TEXT,
 	ID_CGAS_COLOR,
@@ -101,6 +103,7 @@ SET_SLIDER_EVENTS(STAR_BRIGHT,VtxNebulaTabs,StarBright)
 SET_SLIDER_EVENTS(CAVITY,VtxNebulaTabs,Cavity)
 SET_SLIDER_EVENTS(EXPOSURE,VtxNebulaTabs,Exposure)
 SET_SLIDER_EVENTS(SEED,VtxNebulaTabs,Seed)
+EVT_BUTTON(ID_SEED_RANDOM,VtxNebulaTabs::OnRandomSeed)
 SET_SLIDER_EVENTS(SHELL,VtxNebulaTabs,Shell)
 SET_SLIDER_EVENTS(RINGS,VtxNebulaTabs,Rings)
 SET_SLIDER_EVENTS(PILLARS,VtxNebulaTabs,Pillars)
@@ -159,7 +162,7 @@ bool VtxNebulaTabs::Create(wxWindow* parent,
 
     page=new wxPanel(this,wxID_ANY);
     AddCloudsTab(page);
-    AddPage(page,wxT("Clouds"),false);
+    AddPage(page,wxT("Structure"),false);
 
     page=new wxPanel(this,wxID_ANY);
     AddRenderTab(page);
@@ -342,7 +345,12 @@ void VtxNebulaTabs::AddObjectTab(wxWindow *panel){
 	SeedSlider=new SliderCtrl(panel,ID_SEED_SLDR,"Seed",LABEL2,VALUE2,SLIDER2);
 	SeedSlider->setRange(0,1);
 	SeedSlider->slider->SetToolTip("Random seed: a different nebula with the same settings");
-	row2(panel,shape,SeedSlider,0);
+	{
+		wxBoxSizer *hl=row2(panel,shape,SeedSlider,0);
+		wxButton *rb=new wxButton(panel,ID_SEED_RANDOM,"Random",wxDefaultPosition,wxSize(76,26));
+		rb->SetToolTip("A new random seed: a different nebula with the same settings");
+		hl->Add(rb,0,wxALIGN_CENTER_VERTICAL|wxALL,0);
+	}
 	shape->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(shape, 0, wxALIGN_LEFT|wxALL,0);
 
@@ -515,10 +523,16 @@ void VtxNebulaTabs::AddViewTab(wxWindow *panel){
 		"At the edge of the clouds (0.8 radii)",
 		"Inside the nebula (0.2 radii from the center)"};
 	for(int i=0;i<6;i++){
-		wxButton *b=new wxButton(panel,ID_VIEWBTN+i,vnames[i],wxDefaultPosition,wxSize(64,30));
+		wxButton *b=new wxButton(panel,ID_VIEWBTN+i,vnames[i],wxDefaultPosition,wxSize(60,30));
 		b->SetToolTip(vtips[i]);
 		set_view->Add(b,0,wxALIGN_LEFT|wxALL,0);
 	}
+	OppositeCheck=new wxCheckBox(panel,ID_OPPOSITE,"Opposite");
+	OppositeCheck->SetToolTip("The view buttons look from the other side: Front from the back,\n"
+		"Side from the other side, Top from below, Oblique from the other\n"
+		"side, Near and Inside from the opposite direction");
+	set_view->AddSpacer(4);
+	set_view->Add(OppositeCheck,0,wxALIGN_CENTER_VERTICAL|wxALL,0);
 	set_view->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(set_view, 0, wxALIGN_LEFT|wxALL,0);
 
@@ -579,20 +593,31 @@ void VtxNebulaTabs::view_from_sliders()
 }
 
 void VtxNebulaTabs::OnViewButton(wxCommandEvent& event){
+	// Opposite: from the other side (Top: from below)
+	bool opp=OppositeCheck->GetValue();
+	double t=opp?180:0;
 	switch(event.GetId()-ID_VIEWBTN){
 	default:
-	case 0: set_view(0,0,2); break;
-	case 1: set_view(90,0,2); break;
-	case 2: set_view(0,89,2); break;
-	case 3: set_view(0,45,2); break;
-	case 4: set_view(0,20,0.8); break;
-	case 5: set_view(0,20,0.2); break;
+	case 0: set_view(t,0,2); break;
+	case 1: set_view(90+t,0,2); break;
+	case 2: set_view(0,opp?-89:89,2); break;
+	case 3: set_view(t,45,2); break;
+	case 4: set_view(t,20,0.8); break;
+	case 5: set_view(t,20,0.2); break;
 	}
 }
 
 //-------------------------------------------------------------
 // VtxNebulaTabs::OnPreset() a new random nebula of a kind
 //-------------------------------------------------------------
+void VtxNebulaTabs::OnRandomSeed(wxCommandEvent& event){
+	Nebula *n=object();
+	n->setRseed(Rand());
+	update_needed=true;
+	getObjAttributes();
+	TheView->set_changed_render();
+}
+
 void VtxNebulaTabs::OnPreset(wxCommandEvent& event){
 	Nebula *n=object();
 	n->setRseed(Rand());
