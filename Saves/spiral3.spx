@@ -1,83 +1,103 @@
 Scene() {
 	View{
 		view=ORBITAL;
-		phi=30;
-		height=10000 ly;
-		time=65279.6;
+		phi=28;
+		theta=2;
+		height=9000 ly;
+		time=65278;
 		vstride=1;
 		hstride=1;
 		astride=1;
 		zoom=1;
 		minh=9.4697e-10;
 		heading=90;
-		pitch=-90;
+		pitch=-96;
 		fov=35;
 		gstride=586570;
 		viewobj=Universe.1.Galaxy.1;
 	}
 	View{
-		pitch=-96;
+		phi=90;
+		theta=0;
+		pitch=-90;
 	}
 	View{
-		phi=29.9999;
-		theta=1.16024e-17;
-		height=9005.48 ly;
+		phi=30;
+		height=10000 ly;
 	}
 	View{
-		pitch=-101;
+		phi=90;
+		height=9000 ly;
 	}
 	View{
-		phi=30.0002;
-		theta=-0.00108456;
-		pitch=-96;
-		radius=5.28234e+10;
+		phi=30;
+		height=10000 ly;
+	}
+	View{
+		phi=90;
+		height=9000 ly;
+	}
+	View{
+		theta=-8.55516e-26;
+		height=10939.6 ly;
+		radius=6.41684e+10;
+	}
+	View{
+		theta=-4.27758e-26;
+		height=9799.13 ly;
+		radius=5.74787e+10;
+	}
+	View{
+		theta=-1.49715e-25;
+		radius=7.3359e+10;
+	}
+	View{
+		phi=46;
+		theta=4.55011e-12;
 	}
 	Universe {
 		Galaxy(10000) {
-			center.bias=0.875;
-			center.radius=0.5;
-			color.bias=0.30556;
-			color.mix=0.25;
-			density=2;
-			diffusion=4;
-			far.distance=1.17314e+08;
-			far.random=2;
-			far.size=1.1806;
-			gradient=0;
-			name="Uncharted";
-			near.size=0.25;
-			noise.cutoff=-0.08332;
-			noise.vertical=0.34722;
-			nova.density=0.125;
-			nova.size=0.625;
-			radius=1;
-			radius.outer=1;
-			resolution=4;
-			scatter=3.6112;
-			twist.radius=1.2;
-			twist.rotation=2.13402;
-			variability=3.51392;
-			noise.expr=noise(GRADIENT|NLOD|SQR,2,7,1,0.2,2,1,1,0,0)+0.5*noise(GRADIENT|NABS|NLOD|SQR|UNS,13,5,-0.78,0.5,2,1,1,0,0);
-			color.expr=pow(DENSITY,3)-RADIUS+noise(GRADIENT|NABS|SCALE|SQR|UNS,0,4,0.15,0.5,2.4,0.73,1,0,-0.5);
-			color.list=Colors(
-				Color(0.00,0.12,1.00,0.00),
-				Color(0.25,0.56,0.62),
-				Color(0.96,0.67,0.57),
-				Color(0.20,0.27,0.37),
-				Color(0.52,0.42,0.42),
-				Color(0.62,0.20,0.07,0.37),
-				Color(0.97,0.80,0.70,0.52),
-				Color(1.00,0.97,0.76),
-				Color(1.00,0.97,0.82),
-				Color(1.00,1.00,1.00)
-				);
-			bands("galaxytex",ACHNL|CLAMP|DECAL|REPLACE,64,Color(0,0,0,0),Color(0.122,0.173,0.302,0.545),Color(0.627,0.675,0.875),Color(0.2,0.275,0.373,0),
-				Color(0.522,0.424,0.427),
-				Color(0.875,0.718,0.675),
-				Color(0.973,0.804,0.702),
-				Color(0.973,0.973,0.973),
-				Color(1,1,1),
-				Color(1,1,1));
+			arms.ampl=1.5;
+			arms.waves=2;
+			arms.width=0.4;
+			center.bias=0.786183;
+			center.radius=0.2;
+			color.arms=Color(1,1,1);
+			color.clusters=Color(1,1,1);
+			color.core=Color(1,1,0.5,0.64);
+			color.disk=Color(1,0.5,0,0.39);
+			color.dust=Color(1,0.5,0.25,0.33);
+			color.nursery=Color(0.5,0,1);
+			compression=0.527728;
+			density=1.33332;
+			dust.lit=1.52384;
+			dust.spread=0.25;
+			far.density=5;
+			far.distance=2.93285e+09;
+			far.random=4;
+			far.size=2;
+			galaxy.type=1;
+			gaps.density=1.23808;
+			gaps.stretch=0;
+			gradient=3;
+			milkyway.ampl=0.5;
+			near.size=5;
+			noise.cutoff=0.10819;
+			nova.density=0.3;
+			nova.size=5;
+			radius=0.9;
+			radius.outer=0.9;
+			rseed=0.5725;
+			sky.band=2.22224;
+			sky.stars=20;
+			twist.radius=3;
+			twist.rotation=2.7925;
+			variability=4;
+			young.inner=0.7;
+			dust.expr=noise(SIMPLEX|NABS|NLOD,1,3.25,1,0.685,2.2,1,2,0,-0.4,1e-06);
+			milkyway.expr=noise(GRADIENT,0,5,0.5,0.5,2,0.955,2,0,0,1e-06);
+			nursery.expr=noise(GRADIENT|NABS|NLOD|NNORM,0,5,1,0.5,2.2,1,4,0,0,1e-06);
+			arms.expr=noise(GRADIENT|NABS,2,5.87,1,0.26,2,1,2,0,0,1e-06);
 		}
 	}
 }

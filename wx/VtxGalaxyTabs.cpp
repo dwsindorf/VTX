@@ -30,8 +30,6 @@ enum {
 	//OBJ_SAVE,
 	ID_NAME_TEXT,
 	ID_TYPE_TEXT,
-	ID_STEPS_SLDR,
-	ID_STEPS_TEXT,
     ID_RADIUS_SLDR,
     ID_RADIUS_TEXT,
     ID_ORIGIN_X_SLDR,
@@ -118,7 +116,15 @@ enum {
     ID_ARM_STRETCH_SLDR,
     ID_ARM_STRETCH_TEXT,
     ID_GAP_STRETCH_SLDR,
+    ID_GAP_DENSITY_SLDR,
     ID_GAP_STRETCH_TEXT,
+    ID_GAP_DENSITY_TEXT,
+    ID_YOUNG_INNER_SLDR,
+    ID_YOUNG_INNER_TEXT,
+    ID_DUST_LIT_SLDR,
+    ID_DUST_LIT_TEXT,
+    ID_DUST_SPREAD_SLDR,
+    ID_DUST_SPREAD_TEXT,
     ID_DEFAULT,
     ID_NOISE_EXPR,
     ID_NEAR_SIZE_SLDR,
@@ -204,7 +210,6 @@ SET_SLIDER_EVENTS(FAR_RANDOM,VtxGalaxyTabs,FarRandom)
 SET_SLIDER_EVENTS(SKY_EXPOSURE,VtxGalaxyTabs,SkyExposure)
 SET_SLIDER_EVENTS(SKY_STARS,VtxGalaxyTabs,SkyStars)
 SET_SLIDER_EVENTS(SKY_BAND,VtxGalaxyTabs,SkyBand)
-SET_SLIDER_EVENTS(STEPS,VtxGalaxyTabs,Steps)
 SET_SLIDER_EVENTS(MW_AMPL,VtxGalaxyTabs,MilkyWayAmpl)
 SET_SLIDER_EVENTS(HII_AMPL,VtxGalaxyTabs,NurseryAmpl)
 
@@ -218,6 +223,10 @@ SET_SLIDER_EVENTS(ARM_WARP,VtxGalaxyTabs,ArmWarp)
 SET_SLIDER_EVENTS(ARM_LIFT,VtxGalaxyTabs,ArmLift)
 SET_SLIDER_EVENTS(ARM_STRETCH,VtxGalaxyTabs,ArmStretch)
 SET_SLIDER_EVENTS(GAP_STRETCH,VtxGalaxyTabs,GapStretch)
+SET_SLIDER_EVENTS(GAP_DENSITY,VtxGalaxyTabs,GapDensity)
+SET_SLIDER_EVENTS(YOUNG_INNER,VtxGalaxyTabs,YoungInner)
+SET_SLIDER_EVENTS(DUST_LIT,VtxGalaxyTabs,DustLit)
+SET_SLIDER_EVENTS(DUST_SPREAD,VtxGalaxyTabs,DustSpread)
 
 SET_SLIDER_EVENTS(CENTER_RADIUS,VtxGalaxyTabs,CenterRadius)
 SET_SLIDER_EVENTS(OUTER_RADIUS,VtxGalaxyTabs,OuterRadius)
@@ -317,6 +326,10 @@ bool VtxGalaxyTabs::Create(wxWindow* parent,
     page=new wxPanel(this,wxID_ANY);
     AddSkyTab(page);
     AddPage(page,wxT("Structure"),false);
+
+    page=new wxPanel(this,wxID_ANY);
+    AddLightingTab(page);
+    AddPage(page,wxT("Lighting"),false);
 
     return true;
 }
@@ -420,6 +433,32 @@ void VtxGalaxyTabs::AddStarsTab(wxWindow *panel){
 	stars->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(stars, 0, wxALIGN_LEFT|wxALL,0);
 
+}
+
+//-------------------------------------------------------------
+// VtxGalaxyTabs::AddLightingTab() exposure, component colors and dust lighting
+//-------------------------------------------------------------
+void VtxGalaxyTabs::AddLightingTab(wxWindow *panel){
+    wxBoxSizer* topSizer = new wxBoxSizer(wxVERTICAL);
+    panel->SetSizer(topSizer);
+
+    wxBoxSizer *boxSizer = new wxBoxSizer(wxVERTICAL);
+	topSizer->Add(boxSizer, 0, wxALIGN_CENTER_HORIZONTAL|wxALL, 5);
+
+	// exposure (outside view and night sky)
+	wxBoxSizer* camera = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Exposure (magnitudes beyond naked eye)"));
+	wxBoxSizer *hline=camera;
+	SkyExposureSlider=new SliderCtrl(panel,ID_SKY_EXPOSURE_SLDR,"Exposure",LABEL2, VALUE2,SLIDER2);
+	SkyExposureSlider->setRange(0,10);
+	SkyExposureSlider->slider->SetToolTip("Camera exposure in magnitudes beyond the naked eye limit (0)\nNight sky: longer exposures show fainter stars and brighten the Milky Way\nOutside view: brightens the whole galaxy");
+	hline->Add(SkyExposureSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	SkyBandSlider=new SliderCtrl(panel,ID_SKY_BAND_SLDR,"Bright",LABEL2S, VALUE2,SLIDER2);
+	SkyBandSlider->setRange(0,4);
+	SkyBandSlider->slider->SetToolTip("Brightness of the light from unresolved stars\nNight sky: the Milky Way band\nOutside view: the blue haze in and between the arms");
+	hline->Add(SkyBandSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	camera->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
+	boxSizer->Add(camera, 0, wxALIGN_LEFT|wxALL,0);
+
 	// colors of the model components (outside view), each with its own
 	// brightness (the slider)
 	wxBoxSizer* color = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Color (brightness, color)"));
@@ -449,6 +488,25 @@ void VtxGalaxyTabs::AddStarsTab(wxWindow *panel){
 	}
 	(void)ctips;
 	boxSizer->Add(color, 0, wxALIGN_LEFT|wxALL,0);
+
+	wxBoxSizer* dustbox = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Dust"));
+	wxBoxSizer* dust2 = new wxBoxSizer(wxHORIZONTAL);
+	DustLitSlider=new SliderCtrl(panel,ID_DUST_LIT_SLDR,"Lit",LABEL2,VALUE2,SLIDER2);
+	DustLitSlider->setRange(0.0,4);
+	DustLitSlider->setValue(0.0);
+	DustLitSlider->slider->SetToolTip("Dust lit by the core: brighter (reddened) near it and on the\n"
+		"side of the clouds facing it (0: none, the dust only darkens)");
+	dust2->Add(DustLitSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	DustSpreadSlider=new SliderCtrl(panel,ID_DUST_SPREAD_SLDR,"Spread",LABEL2S,VALUE2,SLIDER2);
+	DustSpreadSlider->setRange(0.0,1.0);
+	DustSpreadSlider->setValue(0.0);
+	DustSpreadSlider->slider->SetToolTip("Tendrils of the dust noise (Structure tab Dust) reaching out of\n"
+		"the lanes into the gaps: the noise added to the lanes, not only inside them\n"
+		"(a NABS noise: its ridges become the filaments); 0: none");
+	dust2->Add(DustSpreadSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	dust2->SetMinSize(wxSize(LINE_WIDTH-TABS_BORDER,LINE_HEIGHT));
+	dustbox->Add(dust2,0,wxALIGN_LEFT|wxALL,0);
+	boxSizer->Add(dustbox, 0, wxALIGN_LEFT|wxALL,0);
 }
 
 //-------------------------------------------------------------
@@ -537,6 +595,7 @@ void VtxGalaxyTabs::AddSkyTab(wxWindow *panel){
 	dust->Add(DustExpr->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 	dust->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(dust, 0, wxALIGN_LEFT|wxALL,0);
+
 
 	boxSizer->Add(new wxStaticText(panel,wxID_ANY,
 		wxT("Used inside the galaxy. The Stars tab also sets star sizes,\n"
@@ -635,6 +694,23 @@ void VtxGalaxyTabs::AddDensityTab(wxWindow *panel){
 	GapStretchSlider->slider->SetToolTip("Noise stretched along the arms, between the arms\n"
 		"(the dust web, the haze; 0.1: default)");
 	hline->Add(GapStretchSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	hline->SetMinSize(wxSize(LINE_WIDTH-TABS_BORDER,LINE_HEIGHT));
+	random->Add(hline, 0, wxALIGN_LEFT|wxALL,0);
+
+	hline = new wxBoxSizer(wxHORIZONTAL);
+	GapDensitySlider=new SliderCtrl(panel,ID_GAP_DENSITY_SLDR,"Between",LABEL1, VALUE2,SLIDER2);
+	GapDensitySlider->setRange(0,2);
+	GapDensitySlider->setValue(1.0);
+	GapDensitySlider->slider->SetToolTip("Star light between the arms\n"
+		"(0: dark gaps, only the arms; 1: default; 2: a brighter, more even disk)");
+	hline->Add(GapDensitySlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+
+	YoungInnerSlider=new SliderCtrl(panel,ID_YOUNG_INNER_SLDR,"Young",LABEL2S, VALUE2,SLIDER2);
+	YoungInnerSlider->setRange(0,0.8);
+	YoungInnerSlider->setValue(0.0);
+	YoungInnerSlider->slider->SetToolTip("Young stars (arms, clusters, nurseries, bright stars) only outside\n"
+		"this radius (fraction of the galaxy radius): a smooth older disk inside (0: no limit)");
+	hline->Add(YoungInnerSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 	hline->SetMinSize(wxSize(LINE_WIDTH-TABS_BORDER,LINE_HEIGHT));
 	random->Add(hline, 0, wxALIGN_LEFT|wxALL,0);
 
@@ -784,19 +860,6 @@ void VtxGalaxyTabs::AddViewTab(wxWindow *panel){
 
 	boxSizer->Add(eye, 0, wxALIGN_LEFT|wxALL,0);
 
-	// exposure (outside view and night sky)
-	wxBoxSizer* camera = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("Exposure (magnitudes beyond naked eye)"));
-	wxBoxSizer *hline=camera;
-	SkyExposureSlider=new SliderCtrl(panel,ID_SKY_EXPOSURE_SLDR,"Exposure",LABEL2, VALUE2,SLIDER2);
-	SkyExposureSlider->setRange(0,10);
-	SkyExposureSlider->slider->SetToolTip("Camera exposure in magnitudes beyond the naked eye limit (0)\nNight sky: longer exposures show fainter stars and brighten the Milky Way\nOutside view: brightens the whole galaxy");
-	hline->Add(SkyExposureSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
-	SkyBandSlider=new SliderCtrl(panel,ID_SKY_BAND_SLDR,"Bright",LABEL2S, VALUE2,SLIDER2);
-	SkyBandSlider->setRange(0,4);
-	SkyBandSlider->slider->SetToolTip("Brightness of the light from unresolved stars\nNight sky: the Milky Way band\nOutside view: the blue haze in and between the arms");
-	hline->Add(SkyBandSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
-	camera->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
-	boxSizer->Add(camera, 0, wxALIGN_LEFT|wxALL,0);
 
 	topSizer->Add(boxSizer, 0, wxALIGN_CENTER_HORIZONTAL|wxALL, 5);
 }
@@ -834,14 +897,8 @@ void VtxGalaxyTabs::AddPropertiesTab(wxWindow *panel){
 	hline->Add(SizeSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 	hline->AddSpacer(5);
 
-	// outside view detail: samples along each pixel's ray (render.steps;
-	// where the old Grid control was)
-	StepsSlider=new SliderCtrl(panel,ID_STEPS_SLDR,"Detail",LABEL2S, VALUE1,SLIDER2);
-	StepsSlider->setRange(32,256);
-	StepsSlider->slider->SetToolTip("Outside view detail: samples along each pixel's ray through the galaxy\n"
-		"More: less dark speckle in close views of thin features (dust, nebulae)\n"
-		"but slower (time grows with it); 96: default");
-	hline->Add(StepsSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	// (outside view detail, the samples along each ray: View menu Scene
+	// Quality, StarTree::vol_steps())
 
 	hline->SetMinSize(wxSize(LINE_WIDTH,LINE_HEIGHT));
 	boxSizer->Add(hline, 0, wxALIGN_LEFT|wxALL,0);
@@ -918,20 +975,26 @@ void VtxGalaxyTabs::invalidateRender(){
 	tree->sky_exposure=SkyExposureSlider->getValue();
 	tree->sky_stars=SkyStarsSlider->getValue();
 	tree->sky_band=SkyBandSlider->getValue();
-	tree->gv.steps=(int)(StepsSlider->getValue()+0.5);
 	// (the night sky samples use the amplitudes: march it again)
 	{
 		double mwa=MilkyWayAmplSlider->getValue(), hia=NurseryAmplSlider->getValue();
 		double aw=ArmWarpSlider->getValue(), al=ArmLiftSlider->getValue();
 		double as=ArmStretchSlider->getValue(), gs=GapStretchSlider->getValue();
 		double wv=ArmWavesSlider->getValue(), aa=ArmAmplSlider->getValue();
-		double wd=ArmWidthSlider->getValue();
+		double wd=ArmWidthSlider->getValue(), gd=GapDensitySlider->getValue();
+		double yi=YoungInnerSlider->getValue(), dl=DustLitSlider->getValue(); double dsp=DustSpreadSlider->getValue();
 		// (width: the model's value until the slider moves)
 		if(tree->arm_widthc<=0 && fabs(wd-tree->arm_width_value())<0.006)
 			wd=tree->arm_widthc;
 		if(mwa!=tree->mw_ampl || hia!=tree->hii_ampl || aw!=tree->arm_warp
 		   || al!=tree->arm_lift || as!=tree->arm_stretch || gs!=tree->gap_stretch
-		   || wv!=tree->arm_waves || aa!=tree->arm_ampl || wd!=tree->arm_widthc){
+		   || wv!=tree->arm_waves || aa!=tree->arm_ampl || wd!=tree->arm_widthc
+		   || gd!=tree->gap_density || yi!=tree->young_inner || dl!=tree->dust_lit
+		   || dsp!=tree->dust_spread){
+			tree->gap_density=gd;
+			tree->young_inner=yi;
+			tree->dust_lit=dl;
+			tree->dust_spread=dsp;
 			tree->arm_waves=wv;
 			tree->arm_ampl=aa;
 			tree->arm_widthc=wd;
@@ -987,20 +1050,26 @@ void VtxGalaxyTabs::setObjAttributes()
 	tree->sky_exposure=SkyExposureSlider->getValue();
 	tree->sky_stars=SkyStarsSlider->getValue();
 	tree->sky_band=SkyBandSlider->getValue();
-	tree->gv.steps=(int)(StepsSlider->getValue()+0.5);
 	// (the night sky samples use the amplitudes: march it again)
 	{
 		double mwa=MilkyWayAmplSlider->getValue(), hia=NurseryAmplSlider->getValue();
 		double aw=ArmWarpSlider->getValue(), al=ArmLiftSlider->getValue();
 		double as=ArmStretchSlider->getValue(), gs=GapStretchSlider->getValue();
 		double wv=ArmWavesSlider->getValue(), aa=ArmAmplSlider->getValue();
-		double wd=ArmWidthSlider->getValue();
+		double wd=ArmWidthSlider->getValue(), gd=GapDensitySlider->getValue();
+		double yi=YoungInnerSlider->getValue(), dl=DustLitSlider->getValue(); double dsp=DustSpreadSlider->getValue();
 		// (width: the model's value until the slider moves)
 		if(tree->arm_widthc<=0 && fabs(wd-tree->arm_width_value())<0.006)
 			wd=tree->arm_widthc;
 		if(mwa!=tree->mw_ampl || hia!=tree->hii_ampl || aw!=tree->arm_warp
 		   || al!=tree->arm_lift || as!=tree->arm_stretch || gs!=tree->gap_stretch
-		   || wv!=tree->arm_waves || aa!=tree->arm_ampl || wd!=tree->arm_widthc){
+		   || wv!=tree->arm_waves || aa!=tree->arm_ampl || wd!=tree->arm_widthc
+		   || gd!=tree->gap_density || yi!=tree->young_inner || dl!=tree->dust_lit
+		   || dsp!=tree->dust_spread){
+			tree->gap_density=gd;
+			tree->young_inner=yi;
+			tree->dust_lit=dl;
+			tree->dust_spread=dsp;
 			tree->arm_waves=wv;
 			tree->arm_ampl=aa;
 			tree->arm_widthc=wd;
@@ -1063,6 +1132,10 @@ void VtxGalaxyTabs::getObjAttributes()
 	updateSlider(ArmLiftSlider,tree->arm_lift);
 	updateSlider(ArmStretchSlider,tree->arm_stretch);
 	updateSlider(GapStretchSlider,tree->gap_stretch);
+	updateSlider(GapDensitySlider,tree->gap_density);
+	updateSlider(YoungInnerSlider,tree->young_inner);
+	updateSlider(DustLitSlider,tree->dust_lit);
+	updateSlider(DustSpreadSlider,tree->dust_spread);
 
 	char buff[256];
 	galaxy->getNoiseFunction(buff);
@@ -1075,7 +1148,6 @@ void VtxGalaxyTabs::getObjAttributes()
 	updateSlider(SkyExposureSlider,tree->sky_exposure);
 	updateSlider(SkyStarsSlider,tree->sky_stars);
 	updateSlider(SkyBandSlider,tree->sky_band);
-	updateSlider(StepsSlider,tree->gv.steps);
 	updateSlider(MilkyWayAmplSlider,tree->mw_ampl);
 	updateSlider(NurseryAmplSlider,tree->hii_ampl);
 

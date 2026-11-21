@@ -31,6 +31,12 @@ void main(void) {
 	float vis=comp>0.5?0.6:1.0;
 	if(comp<0.5 && T!=0 && T!=4 && T!=5)
 		vis=0.1+2.2*Arms;           // young stars in the arms
+	// Density tab Young: no resolved stars inside its radius (disk or
+	// bulge): the smooth light of the older disk and the core only
+	if(gv_shape2.z>0.0 && T!=0 && T!=4 && T!=6){
+		float rr=length(p.xz);
+		vis*=smoothstep(0.7*gv_shape2.z,1.3*gv_shape2.z,rr);
+	}
 	// star type color: a random pick from the night sky palette (star_colors[]
 	// in Octree.cpp), tinted by the color of the local light (bluer in the
 	// arms, yellower in the bulge), toward white by Color mix as inside
@@ -57,6 +63,7 @@ void main(void) {
 	if(gv_dust.x>0.0 && gv_bounds(p,d,tn,tf)){
 		tf=min(tf,len);
 		const int NS=10;
+		DustOnly=true;
 		float ds=(tf-tn)/float(NS);
 		for(int i=0;i<NS;i++){
 			EyeDist=len-(tn+(float(i)+0.5)*ds);

@@ -23,7 +23,9 @@ uniform vec3 gv_chii;    // nebulae (glowing clouds of the star nurseries)
 uniform vec3 gv_ccluster; // clusters of young stars (knots along the arms, nebula cores)
 uniform vec3 gv_cdust;  // dust glow (infrared images): light per unit of dust
 uniform vec4 gv_shape;  // Density tab Arms: disk warp (-1..1), arm lift, stretch in the arms, stretch between them
-uniform vec4 gv_shape2; // Density tab Arms: lift waves (along the arms), 0, 0, 0
+uniform vec4 gv_shape2; // Density tab Arms: lift waves (along the arms), star light between the arms,
+                        // young stars inner radius; Lighting tab: dust lit by the core
+uniform float gv_dspread; // Lighting tab Dust Spread: tendrils of dust.expr out of the lanes (0: none)
 
 #ifndef PI
 #define PI    3.14159265
@@ -154,10 +156,18 @@ float hii_noise(vec3 p){
 #ifdef SKY_ARMS
 // shape of the arms from the galaxy's arms.expr (Structure tab Arm shape):
 // the noise bends the arms (a phase shift), in coordinates of the galaxy
-// radius (1), the same at all heights; all orders (it is large scale)
-float arms_noise(vec2 xz){
+// radius (1). 3D, with y the height above the (warped) disk: the large
+// orders are near the same through the thin disk (the arms bend as a
+// whole), the fine ones (scale ~ the disk thickness) change with height.
+// In 2D (the same at all heights) every fine bend became a thin wall
+// through the whole disk: vertical streaks in views from above. Orders
+// limited by the footprint of the sample, as the dust (no aliasing from
+// long steps far away)
+float arms_noise(vec3 p){
     vec2 o=gv_type.z*vec2(0.173,0.291); // (a different shape per galaxy)
-    Vertex1=vec4(xz.x+0.5+o.x,0.5,xz.y+0.5+o.y,20.0);
+    float foot=max(EyeDist*gv_dust2.y*2.0,1e-6); // 2 pixels (galaxy radius units)
+    foot=max(foot,0.3*StepLen);
+    Vertex1=vec4(p.x+0.5+o.x,p.y+0.5,p.z+0.5+o.y,log2(0.5/foot));
     v1=Vertex1.xyz;
     Constants1=vec4(0.0);
     return clamp(vec4(SKY_ARMS).x,-3.0,3.0);
@@ -241,6 +251,7 @@ float spiral_noise(float lr, float phase, float along, float across, float s){
 // galaxy at p: rgb emission; dust density in Dust, arm factor in Arms
 float Dust;
 float Arms;
+bool  DustOnly=false; // only Dust wanted (galaxy_stars.vert: the dust toward the eye): no young disk light
 int   T;     // type (gv_type.x)
 
 // point for the detail noise, stretched along the arms by S (Density tab
@@ -353,6 +364,41 @@ vec3 irregular(vec3 p){
     return L;
 }
 
+// bulge and bar of the disk galaxies (p: the point, pc: before the
+// peculiar distortion, hz: disk scale height)
+vec3 bulge_bar(vec3 p, vec3 pc, float hz){
+    vec3 L=vec3(0.0);
+    // ---- bulge ----
+    float Rb=max(gv_bulge.x,1e-3);
+    vec3 pb=T==7?pc:p;  // peculiar: the bulge stays put, the disk is pulled
+    if(T!=2 && T!=5){   // slightly elliptical core
+        float c=cos(gv_bar.w), s=sin(gv_bar.w);
+        pb.xz=vec2((c*pb.x+s*pb.z)*0.8,(-s*pb.x+c*pb.z)*1.25);
+    }
+    float sb=length(vec3(pb.x,pb.y/gv_bulge.y,pb.z))/Rb;
+    float bul=exp(-3.0*pow(sb+0.02,0.5))/(sb+0.1)/Rb;
+    // soft glow around the core (flatter than the bulge: no wide halo
+    // above the disk in edge-on views)
+    float sg=length(vec3(pb.x,pb.y/(0.4*gv_bulge.y),pb.z))/Rb;
+    bul+=(T==2?0.35:1.0)*(0.08*exp(-sg/1.5)+1.5*exp(-sb/0.5)+0.3*exp(-sb))/Rb*(1.0-smoothstep(0.4,0.9,length(pb)));
+    vec3 cb=T==7?mix(gv_cbulge,gv_carm,0.6):gv_cbulge; // peculiar: starburst core
+    L+=gv_bulge.z*bul*cb;
+
+    // ---- bar ----
+    if(T==2 && gv_bar.z>0.0){
+        float c=cos(gv_bar.w), s=sin(gv_bar.w);
+        vec2 bp=vec2(c*p.x+s*p.z,-s*p.x+c*p.z);
+        float bl=max(gv_bar.x,1e-3);
+        float sbar=length(vec3(bp.x/bl,bp.y/(bl*gv_bar.y),p.y/(2.0*hz+0.2*bl*gv_bar.y)));
+        float bar=exp(-2.0*sbar*sbar)*(1.0-smoothstep(0.8,1.7,sbar))*0.6/(bl*gv_bar.y);
+        // wider faint glow around it
+        float sb2=length(vec3(bp.x/(1.15*bl),bp.y/(1.4*bl*gv_bar.y),p.y/(2.0*hz+0.2*bl*gv_bar.y)));
+        bar+=exp(-1.6*sb2*sb2)*(1.0-smoothstep(0.8,1.5,sb2))*0.07/(bl*gv_bar.y); // soft elliptical glow
+        L+=gv_bar.z*bar*gv_cbulge;
+    }
+    return L;
+}
+
 // disk galaxies: spiral (1), barred (2), flocculent (3), lenticular (5),
 // peculiar (7)
 vec3 disk_galaxy(vec3 p){
@@ -373,9 +419,17 @@ vec3 disk_galaxy(vec3 p){
     }
     float r=length(p.xz);
     float Rd=gv_disk.x, hz=gv_disk.y;
+    float Rb=max(gv_bulge.x,1e-3); // (lenticular dust rings, as bulge_bar())
     float rout=gv_disk.w;
     float taper=1.0-smoothstep(0.6*rout,1.1*rout,r);
     float y=p.y-warp_y(p.xz); // (height above the warped disk)
+    // nothing but the bulge (and bar) beyond the rim (taper 0) or far above
+    // or below the thickest layer of the disk (sech^2 < 1e-5 of its peak:
+    // stars, dust): most of the samples of oblique views, none of the noise
+    if(r>1.1*rout || abs(y)>6.5*hz*max(1.0,gv_dust.x>0.0?gv_dust.z:0.0)){
+        Arms=0.0;
+        return bulge_bar(p,pc,hz);
+    }
     float theta=atan(p.z,p.x);
 
     // ---- spiral phase ----
@@ -396,11 +450,12 @@ vec3 disk_galaxy(vec3 p){
     // open on one side)
     float dw=(T==2?0.5*smoothstep(1.0,2.0,r/r0):1.0)*gv_arms2.z;
 #ifdef SKY_ARMS
-    phase+=0.6*dw*arms_noise(p.xz);
+    float bend=0.6*dw*arms_noise(vec3(p.x,y,p.z));
 #else
-    phase+=0.5*dw*fbm2(q);
-    phase+=0.9*dw*snoise(vec3(lr*1.6,0.7*cos(theta),0.7*sin(theta))+seed*3.1);
+    float bend=0.5*dw*fbm2(q);
+    bend+=0.9*dw*snoise(vec3(lr*1.6,0.7*cos(theta),0.7*sin(theta))+seed*3.1);
 #endif
+    phase+=bend;
     phase+=0.5*min(dw,0.8)*lr*cos(theta-seed*1.9);
     // ragged arm edges: the arms diffuse unevenly into the gaps
     if(T!=3 && T!=5)
@@ -415,16 +470,18 @@ vec3 disk_galaxy(vec3 p){
     float edge=0.0;   // inner edge of the arm: star forming regions
     // points for the detail noise (clouds, HII): partly unwound, so the
     // features are stretched along the arms (Density tab Stretch: in the
-    // arms, ps, and between them, pg; 0..0.5: unwound up to fully, where
+    // arms, ps, and between them; 0..0.5: unwound up to fully, where
     // they run 1/sin(pitch) times longer than across, 0.5..1: and squeezed
     // radially, up to 5 times more)
     float tb=0.07*snoise(vec3(p.x,0.0,p.z)*5.0+seed*4.7); // (and bent: wisps, not cells)
     vec3 ps=stretch_point(gv_shape.z,r,theta+tb,lr,pitch,y);
-    vec3 pg=stretch_point(gv_shape.w,r,theta+tb,lr,pitch,y);
     float sec=T==2?0.0:0.55;       // strength of the secondary arms (barred: two arms only)
     // where the arm stretch applies (a little wider than the arms)
     float am=T==5?1.0:max(arm_profile(phase,m,1.6*w),sec*arm_profile(phase+PI/m,m,1.3*w));
-    bool two=abs(gv_shape.z-gv_shape.w)>1e-3 && T!=5; // (else one noise sample)
+    // dust and haze: one sample, stretched from the gaps' amount to the
+    // arms' (was a sample of each, blended: twice the noise)
+    float sm=mix(gv_shape.w,gv_shape.z,am);
+    vec3 pm=abs(gv_shape.z-gv_shape.w)>1e-3 && T!=5?stretch_point(sm,r,theta+tb,lr,pitch,y):ps;
     // star nurseries and clusters: stretched with the arms (none at the
     // default 0.1), and more tied to the stretched dust clouds
     float sn=max(gv_shape.z-0.1,0.0);
@@ -450,23 +507,17 @@ vec3 disk_galaxy(vec3 p){
     float dc=0.5;     // dust clouds (stretched a little along the arms: ps)
 #endif
     float wc=0.0;     // dust expression value in its range (DustN): >1 the web
+    float dlit=0.25;  // the dust's side toward the core (1: facing it)
 #ifdef SKY_DUST
     if(T!=5 && (gv_dust.x>0.0 || gv_hii.x>0.0)){
-        if(two && am<0.98){
-            float dg=dust_cloud(pg);
-            float ng=DustN;
-            if(am>0.02){
-                dc=mix(dg,dust_cloud(ps),am);
-                wc=mix(ng,DustN,am);
-            }
-            else{
-                dc=dg;
-                wc=ng;
-            }
-        }
-        else{
-            dc=dust_cloud(ps);
-            wc=DustN;
+        dc=dust_cloud(pm);
+        wc=DustN;
+        // Lighting tab Dust Lit: which side of the clouds faces the core
+        // (a second sample a little closer to it: denser outward, lit)
+        if(gv_shape2.w>0.0 && dc>0.02){
+            float ri=max(r-0.012,0.01);
+            float dci=dust_cloud(stretch_point(sm,ri,theta+tb,log(max(ri,0.2*r0)/r0),pitch,y));
+            dlit=clamp(0.25+4.0*(dc-dci),0.0,1.0);
         }
         // in patches and feathers along the arms, not an even network
         float patch=spiral_noise(lr,phase,4.5,m*3.0,seed*5.9)+0.5*spiral_noise(lr,phase,10.0,m*8.0,seed*2.9);
@@ -515,15 +566,25 @@ vec3 disk_galaxy(vec3 p){
     crest*=af;
     edge*=af;
     spurs*=af;
+    // Density tab Young: no young stars inside this radius (arms, their
+    // haze, clusters, nurseries, the bright catalog stars): a smooth older
+    // disk inside, the young stars pushed out to the outer arms
+    float yin=gv_shape2.z>0.0?smoothstep(0.7*gv_shape2.z,1.3*gv_shape2.z,r):1.0;
+    arms*=yin;
+    crest*=yin;
+    edge*=yin;
+    spurs*=yin;
 
     // ---- old disk ----
     float zd=sech2(y/hz)/(2.0*hz);
     float gap=T==2?0.2:1.0;  // barred: darker between the bar and the arms, between the arms
     float old=exp(-r/Rd)*zd*taper*(T==2?0.55*mix(0.3,1.0,smoothstep(0.8*rin,1.2*rin,r)):1.0)*(T==5?1.0:(0.24+0.1*streak+0.06*spurs)*(1.0-0.6*arms)); // (the arms: the arm color)
-    L+=gv_disk.z*old*gv_cdisk;
+    // Density tab Between: star light between the arms (1: as above)
+    float gd=T==5?1.0:mix(gv_shape2.y,1.0,clamp(arms,0.0,1.0));
+    L+=gv_disk.z*old*gd*gv_cdisk;
 
     // ---- young disk + HII ----
-    if(gv_hii.z>0.0){
+    if(gv_hii.z>0.0 && !DustOnly){
         float hy=0.5*hz;
         float zy=sech2(y/hy)/(2.0*hy);
         float ybase=exp(-r/(1.9*Rd))*zy*taper;
@@ -531,7 +592,7 @@ vec3 disk_galaxy(vec3 p){
         // - between the arms (and their faint outer wings, spurs): the
         //   disk color
         // - the arms and their ridge: the arm color
-        float hgap=(gap*(0.55+0.35*streak)*smoothstep(0.6*rin,1.6*rin,r)+0.45*spurs)*(1.0-0.75*arms);
+        float hgap=(gap*(0.55+0.35*streak)*smoothstep(0.6*rin,1.6*rin,r)+0.45*spurs)*(1.0-0.75*arms)*gv_shape2.y; // (inside Young: all of the haze, the disk color)
         float harm=0.55*arms+0.2*crest;
         float haze=hgap+harm;
         float young=ybase*haze;
@@ -539,10 +600,7 @@ vec3 disk_galaxy(vec3 p){
             float clump=sk*spiral_noise(lr,phase,5.0,m*6.0,seed*2.1);
             young*=clamp(0.8+0.5*clump,0.0,1.4);
 #ifdef SKY_HAZE
-            float hl=two && am<0.02?haze_light(pg):haze_light(ps);
-            if(two && am>=0.02 && am<0.98)
-                hl=mix(haze_light(pg),hl,am);
-            young*=hl;
+            young*=haze_light(pm);
 #endif
         }
         L+=gv_hii.z*gv_arms.w*young*(hgap*gv_cdisk+harm*gv_carm)/max(haze,1e-5);
@@ -576,34 +634,7 @@ vec3 disk_galaxy(vec3 p){
         }
     }
 
-    // ---- bulge ----
-    float Rb=max(gv_bulge.x,1e-3);
-    vec3 pb=T==7?pc:p;  // peculiar: the bulge stays put, the disk is pulled
-    if(T!=2 && T!=5){   // slightly elliptical core
-        float c=cos(gv_bar.w), s=sin(gv_bar.w);
-        pb.xz=vec2((c*pb.x+s*pb.z)*0.8,(-s*pb.x+c*pb.z)*1.25);
-    }
-    float sb=length(vec3(pb.x,pb.y/gv_bulge.y,pb.z))/Rb;
-    float bul=exp(-3.0*pow(sb+0.02,0.5))/(sb+0.1)/Rb;
-    // soft glow around the core (flatter than the bulge: no wide halo
-    // above the disk in edge-on views)
-    float sg=length(vec3(pb.x,pb.y/(0.4*gv_bulge.y),pb.z))/Rb;
-    bul+=(T==2?0.35:1.0)*(0.08*exp(-sg/1.5)+1.5*exp(-sb/0.5)+0.3*exp(-sb))/Rb*(1.0-smoothstep(0.4,0.9,length(pb)));
-    vec3 cb=T==7?mix(gv_cbulge,gv_carm,0.6):gv_cbulge; // peculiar: starburst core
-    L+=gv_bulge.z*bul*cb;
-
-    // ---- bar ----
-    if(T==2 && gv_bar.z>0.0){
-        float c=cos(gv_bar.w), s=sin(gv_bar.w);
-        vec2 bp=vec2(c*p.x+s*p.z,-s*p.x+c*p.z);
-        float bl=max(gv_bar.x,1e-3);
-        float sbar=length(vec3(bp.x/bl,bp.y/(bl*gv_bar.y),p.y/(2.0*hz+0.2*bl*gv_bar.y)));
-        float bar=exp(-2.0*sbar*sbar)*(1.0-smoothstep(0.8,1.7,sbar))*0.6/(bl*gv_bar.y);
-        // wider faint glow around it
-        float sb2=length(vec3(bp.x/(1.15*bl),bp.y/(1.4*bl*gv_bar.y),p.y/(2.0*hz+0.2*bl*gv_bar.y)));
-        bar+=exp(-1.6*sb2*sb2)*(1.0-smoothstep(0.8,1.5,sb2))*0.07/(bl*gv_bar.y); // soft elliptical glow
-        L+=gv_bar.z*bar*gv_cbulge;
-    }
+    L+=bulge_bar(p,pc,hz);
 
     // ---- dust: along the inner edge of the arms (lenticular: a ring) ----
     if(gv_dust.x>0.0){
@@ -616,24 +647,44 @@ vec3 disk_galaxy(vec3 p){
             lane=0.5*exp(-rr*rr)+0.25*exp(-rr2*rr2);
         }
         else{
+            float pd=phase; // (the lanes' phase)
 #if defined(SKY_DUST) || defined(SKY_ENV)
             // clouds of the dust expression (fine, like real photos and
             // the night sky), more of them along the inner edge of the arms
             // (stretched a little along them: ps)
-            float ln=max(arm_profile(phase+doff,m,0.45*w),sec2*arm_profile(phase+PI/m+doff,m,0.4*w));
+            float ln=max(arm_profile(pd+doff,m,0.45*w),sec2*arm_profile(pd+PI/m+doff,m,0.4*w));
             // wisps inside of the lane (toward the next arm in)
-            float wisp=arm_profile2(phase+doff,m,0.7*w,0.9*w); // (in and beside the arm)
-            lane=ln*(0.15+0.85*dc)*1.8+(T==2?0.2:0.3)*wisp*dc+0.02*dc;
+            float wisp=arm_profile2(pd+doff,m,0.7*w,0.9*w); // (in and beside the arm)
+            // (all of it from the clouds: a floor, ln*0.15, was a smooth
+            // band along every lane that the dust expression didn't shape)
+            lane=ln*dc*1.8+(T==2?0.2:0.3)*wisp*dc+0.02*dc;
             // dark streaks between the arms (between the bright ones)
             lane+=0.1*smoothstep(0.1,0.7,-feat)*(0.4+0.6*dc)*(1.0-arms);
             // web: where the dust expression's amplitude and offset push it
             // past its range, dust filaments across the whole disk
             lane+=0.5*smoothstep(0.95,1.4,wc)*(1.0-0.5*arms);
+#ifdef SKY_DUST
+            // Lighting tab Dust Spread: tendrils of the dust expression
+            // reaching out of the lanes into the gaps. The expression's value
+            // is added to a wide profile of the lanes and the sum cut at a
+            // level: dust where the lanes or the noise are high (the ridges
+            // of a NABS noise: filaments running out of the lanes), not only
+            // inside the lanes (the clouds above: noise x lane). Its value
+            // before the patches (wc): not tied to the arms
+            if(gv_dspread>0.0){
+                float s=gv_dspread;
+                float wl=(0.45+2.5*s)*w;
+                float wide=max(arm_profile(pd+doff,m,wl),sec2*arm_profile(pd+PI/m+doff,m,0.9*wl));
+                float v=wide+2.0*s*(clamp(wc,0.0,1.5)-0.5);
+                float td=smoothstep(0.55,0.85,v);
+                lane+=1.6*min(3.0*s,1.0)*td*(1.0-0.7*ln);
+            }
+#endif
 #else
             // narrow lanes along the inner edge of the arms, broken into
             // long segments (noise stretched along the arms)
-            lane=arm_profile(phase+doff,m,0.4*w);
-            float seg=spiral_noise(lr,phase,6.0,m*10.0,seed*5.1);
+            lane=arm_profile(pd+doff,m,0.4*w);
+            float seg=spiral_noise(lr,pd,6.0,m*10.0,seed*5.1);
             lane*=mix(1.0,smoothstep(-0.3,0.25,seg)*1.3,gv_dust.w);
             // feathers: thin spurs crossing the gaps between the arms at a
             // larger pitch angle
@@ -648,6 +699,14 @@ vec3 disk_galaxy(vec3 p){
         float base=T==5?0.0:0.03;
         lane*=af;
         Dust=gv_dust.x*exp(-r/(2.8*Rd))*zdu*taper*inner*(base+lane);
+        // Lighting tab Dust Lit: the dust scatters the light of the core
+        // (falling off with distance from it), reddened, most on the side
+        // facing it
+        if(gv_shape2.w>0.0){
+            float Rb2=max(gv_bulge.x,0.02);
+            float ic=gv_bulge.z*Rb2/(r*r+Rb2*Rb2);
+            L+=gv_shape2.w*0.05*Dust*dlit*ic*gv_cbulge*vec3(1.0,0.75,0.5);
+        }
     }
     Arms=arms;
     return L;

@@ -304,6 +304,7 @@ public:
 //************************************************************
 // Galaxy class
 //************************************************************
+struct GalaxyTemplate; // (OrbitalClass.cpp: settings of a saved galaxy)
 class Galaxy : public DensityCloud
 {
 protected:
@@ -346,6 +347,8 @@ public:
 	bool milkyway_density; // old form: milkyway.expr has DENSITY (it is the light)
 	void milkywayForm(TNvar *var);
 	void randomizeLook(int theme=-1);
+	void applyTemplate(const GalaxyTemplate &tp);   // Generate: the built-in template
+	void randomizeVariant(const GalaxyTemplate *partners,int np); // Generate: vary a template
 	TNode *nursery_expr;   // shape of the star nurseries (Sky tab)
 	enum { HII_LODS=10 };
 	float hii_rng[2*HII_LODS]; // its range per level of detail (nurseryRange())

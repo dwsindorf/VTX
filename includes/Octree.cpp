@@ -12,6 +12,7 @@
 #include "GLSLVars.h"
 #include "TerrainClass.h"
 #include <algorithm>
+#include <chrono>
 
 
 //**************** extern API area ************************
@@ -1102,6 +1103,10 @@ StarTree::StarTree(double s) : DensityTree(s,LY)
 	gap_stretch=0.1;
 	arm_widthc=-1;
 	arm_waves=1;
+	gap_density=1;
+	young_inner=0;
+	dust_lit=0;
+	dust_spread=0;
 	arm_ampl=1;
 	sky_list=0;
 	sky_nstars=0;
@@ -1131,6 +1136,7 @@ StarTree::StarTree(double s) : DensityTree(s,LY)
 	sky_pick_min=0;
 	vstars_list=0;
 	vstars_n=0;
+	vol_ms=0;
 	vstars_pick=0;
 	vstars_npick=0;
 	vstars_fade=1;
@@ -1153,7 +1159,7 @@ StarTree::GalaxyModel::GalaxyModel()
 	arm_start=0.22;    flocculence=0.35; warp=0.45;       rotation=0;
 	dust=20;           dust_offset=-0.17;dust_thick=1.0;  dust_filaments=0.8;
 	hii=5;             hii_freq=30;      young=1.0;       hii_amount=0.6;  arm_radius=1;  knots=1;
-	gain=1.6;          stretch=0.75;     steps=96;
+	gain=1.6;          stretch=0.75;
 	seed=0;
 	// (Render tab Color widgets; alpha: brightness)
 	cbulge=Color(0.95,0.78,0.56,1);
@@ -1299,13 +1305,29 @@ double StarTree::arm_width_value()
 	return clamp(g.arm_width/0.4,0.1,1.0);
 }
 
+//-------------------------------------------------------------
+// StarTree::vol_steps() samples along each pixel's ray of the outside view
+// - from the scene quality (View menu Scene Quality: NORMAL at startup),
+//   not a galaxy setting (old files' render.steps is ignored)
+// - galaxy_vol.frag marches at most 256
+//-------------------------------------------------------------
+int StarTree::vol_steps()
+{
+	switch(TheScene->render_quality){
+	case DRAFT: return 80;
+	case HIGH:  return 200;
+	case BEST:  return 256;
+	default:    return 150;
+	}
+}
+
 void StarTree::set_volume_vars(GLSLVarMgr &vars)
 {
 	GalaxyModel g;
 	volume_model(g);
 	double R=rmax>0?rmax:0.5*outer_radius*size;
 	vars.newFloatVar("gv_iR",(float)(1.0/R));
-	vars.newFloatVec("gv_type",(float)g.type,(float)g.steps,(float)g.seed,0.0f);
+	vars.newFloatVec("gv_type",(float)g.type,(float)vol_steps(),(float)g.seed,0.0f);
 	vars.newFloatVec("gv_disk",(float)g.disk_scale,(float)g.disk_height,(float)g.disk_bright,(float)g.disk_outer);
 	vars.newFloatVec("gv_bulge",(float)g.bulge_radius,(float)g.bulge_flat,(float)g.bulge_bright,0.0f);
 	vars.newFloatVec("gv_bar",(float)g.bar_length,(float)g.bar_ratio,(float)g.bar_bright,(float)(RPD*g.bar_angle));
@@ -1317,7 +1339,8 @@ void StarTree::set_volume_vars(GLSLVarMgr &vars)
 	// dust.expr clouds: galaxy radius in dust units, pixel angle
 	double hpix=TheScene->window_height>0?TheScene->window_height:500;
 	vars.newFloatVec("gv_shape",(float)arm_warp,(float)arm_lift,(float)arm_stretch,(float)gap_stretch);
-	vars.newFloatVec("gv_shape2",(float)arm_waves,0.0f,0.0f,0.0f);
+	vars.newFloatVec("gv_shape2",(float)arm_waves,(float)gap_density,(float)young_inner,(float)dust_lit);
+	vars.newFloatVar("gv_dspread",(float)clamp(dust_spread,0.0,1.0));
 	vars.newFloatVec("gv_dust2",(float)(R/(1000.0*LY)),(float)(RPD*TheScene->fov/hpix),(float)mw_ampl,(float)hii_ampl);
 	vars.newFloatVec("gv_cbulge",(float)g.cbulge.red(),(float)g.cbulge.green(),(float)g.cbulge.blue());
 	vars.newFloatVec("gv_cdisk",(float)g.cdisk.red(),(float)g.cdisk.green(),(float)g.cdisk.blue());
@@ -1341,16 +1364,27 @@ void StarTree::set_volume_vars(GLSLVarMgr &vars)
 //-------------------------------------------------------------
 void StarTree::render_volume()
 {
-	volume_quad(vol_eye);
+	volume_quad(vol_eye,&vol_ms);
 }
 
 //-------------------------------------------------------------
 // StarTree::volume_quad() screen quad for a ray march in the coordinates
 // of the current modelview matrix (also used by Nebula)
 // - texcoord 0: ray direction at each corner, 1: the eye (returned)
+// - drawn in horizontal strips, each a draw of its own, sized from the
+//   time of the last frame (ms, in/out): a slow ray march (many steps,
+//   noise everywhere) in one draw ran past the 2 s Windows allows a GPU
+//   job (TDR): the driver was reset, a black screen and a crash
+//   (the rays are linear across the screen: the strips give the same rays)
 //-------------------------------------------------------------
-bool StarTree::volume_quad(double eye[3])
+#define VOL_STRIP_MS 150.0  // GPU time per strip aimed at
+#define VOL_FIRST_STRIPS 64 // the first frame (its time not known): small strips to start with
+#define VOL_MIN_STRIPS 16   // (a change of the settings can make it slower than the last frame)
+#define VOL_MAX_STRIPS 512
+bool StarTree::volume_quad(double eye[3], double *ms)
 {
+	static double shared_ms=0;
+	double &last_ms=ms?*ms:shared_ms;
 	GLdouble M[16],P[16],C[16];
 	glGetDoublev(GL_MODELVIEW_MATRIX,M);
 	glGetDoublev(GL_PROJECTION_MATRIX,P);
@@ -1416,25 +1450,61 @@ bool StarTree::volume_quad(double eye[3])
 	glPushMatrix();
 	glLoadIdentity();
 	glColor4d(1,1,1,1);
-	glBegin(GL_QUADS);
+	double d[4][3];
 	for(int i=0;i<4;i++){
-		double n1[3],n2[3],d[3];
+		double n1[3],n2[3];
 		for(int c=0;c<3;c++){
 			n1[c]=row[0][c]-cx[i]*row[3][c];
 			n2[c]=row[1][c]-cy[i]*row[3][c];
 		}
-		d[0]=n1[1]*n2[2]-n1[2]*n2[1];
-		d[1]=n1[2]*n2[0]-n1[0]*n2[2];
-		d[2]=n1[0]*n2[1]-n1[1]*n2[0];
+		d[i][0]=n1[1]*n2[2]-n1[2]*n2[1];
+		d[i][1]=n1[2]*n2[0]-n1[0]*n2[2];
+		d[i][2]=n1[0]*n2[1]-n1[1]*n2[0];
 		// forward: w grows along the ray
-		if(row[3][0]*d[0]+row[3][1]*d[1]+row[3][2]*d[2]<0){
-			d[0]=-d[0]; d[1]=-d[1]; d[2]=-d[2];
+		if(row[3][0]*d[i][0]+row[3][1]*d[i][1]+row[3][2]*d[i][2]<0){
+			d[i][0]=-d[i][0]; d[i][1]=-d[i][1]; d[i][2]=-d[i][2];
 		}
-		glMultiTexCoord3dARB(GL_TEXTURE0,d[0],d[1],d[2]);
-		glMultiTexCoord3dARB(GL_TEXTURE1,eye[0],eye[1],eye[2]);
-		glVertex3d(cx[i],cy[i],0);
 	}
-	glEnd();
+	// strip heights (fraction of the screen) from the time of the strips
+	// drawn (glFinish after each: the time of each one, and its own GPU
+	// job), growing at most 2x from one to the next (the cost changes
+	// from row to row: none above the galaxy, most across its core), and
+	// no more than the last frame's time allows
+	typedef std::chrono::steady_clock clk;
+	clk::time_point t0=clk::now();
+	double fmax=last_ms>0?VOL_STRIP_MS/last_ms:1.0/VOL_FIRST_STRIPS;
+	fmax=fmax<1.0/VOL_MAX_STRIPS?1.0/VOL_MAX_STRIPS:(fmax>1.0/VOL_MIN_STRIPS?1.0/VOL_MIN_STRIPS:fmax);
+	double frac=fmax, y=0, worst=0;
+	int nstrips=0;
+	while(y<1.0){
+		double s[2]={y,y+frac>0.999?1.0:y+frac}; // bottom, top of the strip (0..1)
+		clk::time_point ts=clk::now();
+		glBegin(GL_QUADS);
+		for(int i=0;i<4;i++){
+			// corners 0,1 at the bottom, 2,3 at the top: the left (0,3) and
+			// right (1,2) edges of the screen at the strip's height
+			double f=s[i<2?0:1];
+			const double *a=d[i==0||i==3?0:1], *b=d[i==0||i==3?3:2];
+			glMultiTexCoord3dARB(GL_TEXTURE0,a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]),a[2]+f*(b[2]-a[2]));
+			glMultiTexCoord3dARB(GL_TEXTURE1,eye[0],eye[1],eye[2]);
+			glVertex3d(cx[i],-1+2*f,0);
+		}
+		glEnd();
+		glFinish();
+		double dt=std::chrono::duration<double,std::milli>(clk::now()-ts).count();
+		double h=s[1]-s[0];
+		worst=dt>worst?dt:worst;
+		nstrips++;
+		y=s[1];
+		// next: the height this one's cost per row gives the aimed time
+		double fn=h*VOL_STRIP_MS/(dt>0.5?dt:0.5);
+		fn=fn>2*h?2*h:fn;
+		fn=fn>fmax?fmax:fn;
+		frac=fn<1.0/VOL_MAX_STRIPS?1.0/VOL_MAX_STRIPS:fn;
+	}
+	last_ms=std::chrono::duration<double,std::milli>(clk::now()-t0).count();
+	if(last_ms>1000)
+		cout<<"volume: "<<(int)last_ms<<" ms "<<nstrips<<" strips (slowest "<<(int)worst<<" ms)"<<endl;
 	glMatrixMode(GL_PROJECTION);
 	glPopMatrix();
 	glMatrixMode(GL_MODELVIEW);

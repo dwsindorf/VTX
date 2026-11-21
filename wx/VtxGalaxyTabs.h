@@ -21,6 +21,7 @@ protected:
 	void AddDensityTab(wxWindow *panel);
 	void AddStarsTab(wxWindow *panel);
 	void AddSkyTab(wxWindow *panel);
+	void AddLightingTab(wxWindow *panel);
 
 	// properties tab controls
 
@@ -72,6 +73,10 @@ protected:
 	SliderCtrl *ArmLiftSlider;
 	SliderCtrl *ArmStretchSlider;
 	SliderCtrl *GapStretchSlider;
+	SliderCtrl *GapDensitySlider;
+	SliderCtrl *YoungInnerSlider;
+	SliderCtrl *DustLitSlider;
+	SliderCtrl *DustSpreadSlider;
 	SliderCtrl *DensitySlider;
 
 
@@ -85,7 +90,6 @@ protected:
 	SliderCtrl	*NovaDensitySlider;
 	SliderCtrl	*FarDensitySlider;
 	SliderCtrl	*FarRandomSlider;
-	SliderCtrl	*StepsSlider;
 	SliderCtrl	*MilkyWayAmplSlider;
 	SliderCtrl	*NurseryAmplSlider;
 	SliderCtrl	*SkyExposureSlider;
@@ -165,6 +169,10 @@ public:
 		delete ArmLiftSlider;
 		delete ArmStretchSlider;
 		delete GapStretchSlider;
+		delete GapDensitySlider;
+		delete YoungInnerSlider;
+		delete DustLitSlider;
+		delete DustSpreadSlider;
 		delete DensitySlider;
 		delete NearSizeSlider;
 		delete NearMaxSlider;
@@ -175,7 +183,6 @@ public:
 		delete SkyExposureSlider;
 		delete SkyStarsSlider;
 		delete SkyBandSlider;
-		delete StepsSlider;
 		delete MilkyWayAmplSlider;
 		delete NurseryAmplSlider;
 		delete CCoreSlider;
@@ -223,6 +230,10 @@ public:
 	DEFINE_SLIDER_RENDER_EVENTS(ArmLift)
 	DEFINE_SLIDER_RENDER_EVENTS(ArmStretch)
 	DEFINE_SLIDER_RENDER_EVENTS(GapStretch)
+	DEFINE_SLIDER_RENDER_EVENTS(GapDensity)
+	DEFINE_SLIDER_RENDER_EVENTS(YoungInner)
+	DEFINE_SLIDER_RENDER_EVENTS(DustLit)
+	DEFINE_SLIDER_RENDER_EVENTS(DustSpread)
 	DEFINE_SLIDER_EVENTS(Density)
 
 	DEFINE_SLIDER_RENDER_EVENTS(NearSize)
@@ -230,7 +241,6 @@ public:
 	DEFINE_SLIDER_RENDER_EVENTS(FarSize)
 	DEFINE_SLIDER_RENDER_EVENTS(FarDensity)
 	DEFINE_SLIDER_RENDER_EVENTS(FarRandom)
-	DEFINE_SLIDER_RENDER_EVENTS(Steps)
 	DEFINE_SLIDER_RENDER_EVENTS(MilkyWayAmpl)
 	DEFINE_SLIDER_RENDER_EVENTS(NurseryAmpl)
 

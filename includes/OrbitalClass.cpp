@@ -1091,13 +1091,288 @@ void Galaxy::randomizeLook(int theme)
 		t->arm_waves=0.5*(int)(1+5*Rand());
 		sprintf(buff,"noise(%s,%g,3,0.5,0.5,2)",Rand()<0.6?"GRADIENT":"SIMPLEX",0.5*(int)(3*Rand())-0.5);
 		setSkyFunction("arms.expr",buff);
-		t->arm_stretch=0.05*(int)(3+8*Rand());
-		t->gap_stretch=0.05*(int)(1+5*Rand());
+		// stretch along the arms: mostly near the default 0.1 (high values
+		// smear the dust and nurseries into streaks)
+		t->arm_stretch=0.05*(int)(1+4*Rand());  // 0.05..0.2
+		t->gap_stretch=0.05*(int)(4*Rand());    // 0..0.15
+		// light falling off from the center (spiral presets: 0.9, too flat)
+		t->gradient=1.0+0.25*(int)(7*Rand());   // 1..2.5
+		// star light between the arms: from dark gaps to a nearly even disk
+		t->gap_density=0.1*(int)(4+12*Rand());  // 0.4..1.5
 		t->compression=clamp(t->compression+0.2*(Rand()-0.5),0.3,0.9);
 		t->center_bias=clamp(0.3+0.6*Rand(),0,2);
 	}
 }
 
+//-------------------------------------------------------------
+// galaxy templates: Generate opens a saved galaxy of the type chosen from
+// Objects/Galaxy (*.spx, by galaxy.type; the spiral kinds without any: the
+// spirals) and varies it (Galaxy::randomizeVariant()), as the plants do
+// - the hand tuned spirals there (Spiral#.spx) each a copy of a NASA photo
+// - fallback_spiral: the built-in template for when there are none (an
+//   empty or missing folder), the Galaxy block of a save ("name=value;")
+//-------------------------------------------------------------
+static const char *fallback_spiral=
+// Spiral1: tightly wound, white arms, faint dust lanes, many blue nurseries
+R"(arms.stretch=0.04762; arms.waves=0.66672; arms.width=0.2; center.bias=0.786183;
+	center.radius=0.1; color.arms=Color(0.88,0.88,1); color.clusters=Color(0.99,0.98,1);
+	color.core=Color(1,1,1); color.disk=Color(0.5,0.25,0,0.12); color.dust=Color(1,1,1,0);
+	color.nursery=Color(0.1,0,1); compression=0.527728; density=1.33332; dust.lit=0.57144;
+	dust.spread=0.28572; far.density=5; far.random=4; far.size=0.5; gaps.density=2;
+	gaps.stretch=0.57142; gradient=1.4; near.size=2; noise.cutoff=0.10819; nova.density=0.0635;
+	nova.size=5; sky.band=3.61904; sky.stars=20; twist.radius=3; twist.rotation=1.39626;
+	variability=4; young.inner=0.02;
+	dust.expr=noise(SIMPLEX|NABS|NLOD,1,3.25,1,0.685,2.2,1,2,0,-0.5,1e-06);
+	milkyway.expr=noise(VORONOI|NABS,2,5,0.5,0.5,2,0.955,2,0,-1.19,1e-06);
+	nursery.expr=noise(GRADIENT|NABS|NLOD|NNORM,0,4,1,0.5,2.2,1,4,0,0,1e-06);
+	arms.expr=noise(SIMPLEX|NABS,0,5,1,0.26,2,1,2,0,0,1e-06);)";
+
+// the template settings Generate varies: default (a key a template lacks),
+// range, jitter (JREL: a fraction of the value, JABS: plus or minus, JLOG:
+// times 2 to the plus or minus) - ranges span the templates
+enum { JREL, JABS, JLOG };
+struct SpiralVar { const char *name; double StarTree::*field; double def,lo,hi,jit; int mode; };
+static const SpiralVar spiral_vars[]={
+	{"twist.rotation", &StarTree::twist_angle,    1.7,   1.0,   3.0,  0.15, JREL},
+	{"twist.radius",   &StarTree::twist_radius,   1.5,   1.3,   3.5,  0.15, JREL},
+	{"center.radius",  &StarTree::center_radius,  0.3,   0.06,  0.35, 0.2,  JREL},
+	{"center.bias",    &StarTree::center_bias,    0,     0,     1.2,  0.15, JABS},
+	{"compression",    &StarTree::compression,    0.9,   0.45,  0.75, 0.05, JABS},
+	{"gradient",       &StarTree::gradient,       1,     1.2,   4.5,  0.2,  JREL},
+	{"density",        &StarTree::density_value,  1,     0.5,   1.6,  0.1,  JREL},
+	{"noise.cutoff",   &StarTree::noise_cutoff,   0.05, -0.5,   0.25, 0.05, JABS},
+	{"noise.amplitude",&StarTree::noise_amplitude,1,     0.5,   2.5,  0.1,  JREL},
+	{"arms.ampl",      &StarTree::arm_ampl,      -1,     0.5,   2.5,  0.15, JREL}, // (-1: noise.amplitude)
+	{"arms.lift",      &StarTree::arm_lift,       0,     0,     1.2,  0.15, JABS},
+	{"arms.warp",      &StarTree::arm_warp,       0,    -1,     1,    0.15, JABS},
+	{"arms.stretch",   &StarTree::arm_stretch,    0.1,   0,     0.8,  0.08, JABS},
+	{"gaps.stretch",   &StarTree::gap_stretch,    0.1,   0,     0.7,  0.08, JABS},
+	{"arms.width",     &StarTree::arm_widthc,     0.3,   0.15,  0.55, 0.15, JREL}, // (none: a typical width)
+	{"arms.waves",     &StarTree::arm_waves,      1,     0.5,   2.5,  0.2,  JREL},
+	{"gaps.density",   &StarTree::gap_density,    1,     0.4,   2.2,  0.2,  JREL},
+	{"young.inner",    &StarTree::young_inner,    0,     0,     0.8,  0.1,  JABS},
+	{"dust.lit",       &StarTree::dust_lit,       0,     0,     2.5,  0.2,  JREL},
+	{"dust.spread",    &StarTree::dust_spread,    0,     0,     0.85, 0.2,  JREL},
+	{"far.random",     &StarTree::bg_random,      1,     1,     5,    0.15, JREL},
+	{"far.density",    &StarTree::bg_density,     1,     1,     5,    0,    JREL},
+	{"nova.density",   &StarTree::nova_density,   0.01,  0.0003,0.6,  1.0,  JLOG},
+	{"nova.size",      &StarTree::nova_size,      2,     0.8,   5,    0.2,  JREL},
+	{"nursery.ampl",   &StarTree::hii_ampl,       1,     0.8,   1.6,  0.1,  JREL},
+	{"milkyway.ampl",  &StarTree::mw_ampl,        1,     0,     3,    0.25, JREL},
+	{"sky.band",       &StarTree::sky_band,       1,     1,     5,    0.1,  JREL},
+	{"sky.exposure",   &StarTree::sky_exposure,   0,     0,     2.5,  0.1,  JREL},
+	{"sky.stars",      &StarTree::sky_stars,      4,     4,     20,   0,    JREL},
+	{"near.size",      &StarTree::fgpt1,          2.5,   2,     5,    0,    JREL},
+	{"variability",    &StarTree::fg_random,      1,     1,     4,    0,    JREL},
+};
+static const int SPIRAL_NV=sizeof(spiral_vars)/sizeof(SpiralVar);
+static const char *spiral_colors[]={"color.core","color.disk","color.arms","color.nursery","color.dust","color.clusters"};
+static const char *spiral_exprs[]={"arms.expr","dust.expr","milkyway.expr","nursery.expr"};
+
+struct GalaxyTemplate {
+	double v[SPIRAL_NV];
+	Color c[6];
+	std::string expr[4];
+};
+
+// a template's text: "name=value;" statements
+static void parseGalaxyTemplate(const char *src,GalaxyTemplate &st,const char *defexpr[4])
+{
+	bool has[SPIRAL_NV]={false};
+	for(int i=0;i<SPIRAL_NV;i++)
+		st.v[i]=spiral_vars[i].def;
+	for(int i=0;i<4;i++)
+		st.expr[i]=defexpr[i];
+	for(int i=0;i<6;i++)
+		st.c[i]=Color(1,1,1,1);
+	auto trim=[](std::string s){
+		size_t a=s.find_first_not_of(" \t\r\n"),b=s.find_last_not_of(" \t\r\n");
+		return a==std::string::npos?std::string():s.substr(a,b-a+1);
+	};
+	std::string text(src);
+	size_t p=text.find('{'); // (a file: after "Galaxy(size) {")
+	p=p==std::string::npos?0:p+1;
+	while(p<text.size()){
+		size_t e=text.find(';',p);
+		if(e==std::string::npos)
+			e=text.size();
+		std::string stmt=text.substr(p,e-p);
+		p=e+1;
+		size_t eq=stmt.find('=');
+		if(eq==std::string::npos)
+			continue;
+		std::string key=trim(stmt.substr(0,eq)),val=trim(stmt.substr(eq+1));
+		for(int i=0;i<SPIRAL_NV;i++)
+			if(key==spiral_vars[i].name){ st.v[i]=atof(val.c_str()); has[i]=true; }
+		for(int i=0;i<6;i++)
+			if(key==spiral_colors[i]){
+				double r=1,g=1,b=1,a=1;
+				sscanf(val.c_str(),"Color(%lf,%lf,%lf,%lf",&r,&g,&b,&a);
+				st.c[i]=Color(r,g,b,a);
+			}
+		for(int i=0;i<4;i++)
+			if(key==spiral_exprs[i])
+				st.expr[i]=val;
+	}
+	// arm shape Ampl: none, the noise amplitude (as Galaxy::get_vars())
+	for(int i=0;i<SPIRAL_NV;i++)
+		if(spiral_vars[i].field==&StarTree::arm_ampl&&!has[i])
+			for(int j=0;j<SPIRAL_NV;j++)
+				if(spiral_vars[j].field==&StarTree::noise_amplitude)
+					st.v[i]=st.v[j];
+}
+
+// a noise expression with its arguments varied: spec[i] is the jitter of
+// argument i after the type (plus or minus, then a fraction of it); an
+// expression of more than one noise call is left as is
+static std::string jitterNoise(const std::string &src,const double spec[][2],int nspec)
+{
+	if(src.compare(0,6,"noise(")||src.find("noise(",6)!=std::string::npos||src.empty()||src[src.size()-1]!=')')
+		return src;
+	size_t c=src.find(',');
+	if(c==std::string::npos)
+		return src;
+	std::string out=src.substr(0,c);
+	const char *s=src.c_str()+c;
+	int i=0;
+	while(*s==','){
+		char *e;
+		double v=strtod(s+1,&e);
+		if(e==s+1)
+			return src;
+		if(i<nspec){
+			v+=spec[i][0]*(2*Rand()-1);
+			v*=1+spec[i][1]*(2*Rand()-1);
+		}
+		char b[32];
+		snprintf(b,sizeof(b),",%.4g",v);
+		out+=b;
+		s=e;
+		i++;
+	}
+	if(*s!=')')
+		return src;
+	return out+")";
+}
+
+//-------------------------------------------------------------
+// Galaxy::applyTemplate() set the settings of a template
+//-------------------------------------------------------------
+void Galaxy::applyTemplate(const GalaxyTemplate &tp)
+{
+	StarTree *t=(StarTree*)tree;
+	StarTree::GalaxyModel &g=t->gv;
+	for(int i=0;i<SPIRAL_NV;i++)
+		t->*(spiral_vars[i].field)=tp.v[i];
+	Color *cols[6]={&g.cbulge,&g.cdisk,&g.carm,&g.chii,&g.cdust,&g.ccluster};
+	for(int i=0;i<6;i++)
+		*cols[i]=tp.c[i];
+	for(int i=0;i<4;i++)
+		setSkyFunction(spiral_exprs[i],(char*)tp.expr[i].c_str());
+}
+
+//-------------------------------------------------------------
+// Galaxy::randomizeVariant() Generate: a variant of this galaxy (a saved
+// one just opened, or the built-in template)
+// - blended a little toward one of the partners (the other templates of
+//   the type), and every setting jittered: the shape, light, dust,
+//   nurseries, colors (the arm, nursery and cluster colors sometimes from
+//   a partner) and the noise expressions (arms, dust, milky way, nurseries)
+// - the jitter stays within the range the spiral templates span, or this
+//   galaxy's own value when it is outside that (other types)
+//-------------------------------------------------------------
+void Galaxy::randomizeVariant(const GalaxyTemplate *partners,int np)
+{
+	StarTree *t=(StarTree*)tree;
+	StarTree::GalaxyModel &g=t->gv;
+	Color *cols[6]={&g.cbulge,&g.cdisk,&g.carm,&g.chii,&g.cdust,&g.ccluster};
+	// A: this galaxy as it is
+	GalaxyTemplate A;
+	for(int i=0;i<SPIRAL_NV;i++){
+		A.v[i]=t->*(spiral_vars[i].field);
+		if(spiral_vars[i].field==&StarTree::arm_widthc&&A.v[i]<=0)
+			A.v[i]=t->arm_width_value(); // (none: the width the model uses)
+	}
+	for(int i=0;i<6;i++)
+		A.c[i]=*cols[i];
+	char buff[MAXSTR];
+	for(int i=0;i<4;i++)
+		A.expr[i]=getSkyFunction(spiral_exprs[i],buff)?buff:"";
+	auto pick=[np](){ return (int)(np*Rand())%np; };
+	const GalaxyTemplate &B=np>0?partners[pick()]:A;
+	double w=np>0?0.3*Rand():0; // toward B
+	cout<<"Galaxy::randomizeVariant blend "<<w<<" of "<<np<<endl;
+	for(int i=0;i<SPIRAL_NV;i++){
+		const SpiralVar &sv=spiral_vars[i];
+		double v=A.v[i]+w*(B.v[i]-A.v[i]);
+		double r=2*Rand()-1;
+		switch(sv.mode){
+		case JREL: v*=1+sv.jit*r; break;
+		case JABS: v+=sv.jit*r; break;
+		case JLOG: v*=pow(2.0,sv.jit*r); break;
+		}
+		t->*(sv.field)=clamp(v,std::min(sv.lo,A.v[i]),std::max(sv.hi,A.v[i]));
+	}
+	// colors: the alpha is the brightness
+	auto jit=[](double v,double d){ return clamp(v+d*(2*Rand()-1),0,1); };
+	for(int i=0;i<6;i++){
+		Color a=A.c[i],b=B.c[i];
+		if(np>0&&(i==2||i==3||i==5)&&Rand()<0.25) // arms, nursery, clusters
+			a=b=partners[pick()].c[i];
+		double rgb[3]={a.red()+w*(b.red()-a.red()),a.green()+w*(b.green()-a.green()),
+			a.blue()+w*(b.blue()-a.blue())};
+		double al=(a.alpha()+w*(b.alpha()-a.alpha()))*(0.85+0.3*Rand());
+		*cols[i]=Color(jit(rgb[0],0.05),jit(rgb[1],0.05),jit(rgb[2],0.05),clamp(al,0,4));
+	}
+	// noise expressions (arguments after the type: start, orders, H, L,
+	// lacunarity, amplitude, ..., offset): each from A (or now and then B)
+	static const double arms_j[][2]={{0.25,0},{0.4,0},{0,0},{0,0.1}};
+	static const double dust_j[][2]={{0.25,0},{0.25,0},{0,0},{0,0.08},{0,0},{0,0.05},{0,0},{0,0},{0.08,0}};
+	static const double mw_j[][2]  ={{0.25,0}};
+	static const double neb_j[][2] ={{0.3,0},{0.4,0}};
+	const double (*specs[4])[2]={arms_j,dust_j,mw_j,neb_j};
+	const int nspec[4]={4,9,1,2};
+	for(int i=0;i<4;i++){
+		const std::string &src=Rand()<w?B.expr[i]:A.expr[i];
+		if(src.empty())
+			continue;
+		std::string e=jitterNoise(src,specs[i],nspec[i]);
+		setSkyFunction(spiral_exprs[i],(char*)e.c_str());
+	}
+}
+
+// the saved galaxies (Objects/Galaxy/*.spx): path, text, type (galaxy.type;
+// none: a spiral)
+struct GalaxyFile { std::string path,text; int type; };
+static void galaxyFiles(std::vector<GalaxyFile> &out)
+{
+	char dir[MAXSTR];
+	TheScene->model->getObjectDirectory(TN_GALAXY,dir);
+	if(!dir[0])
+		return;
+	LinkedList<ModelSym*> list;
+	File.getFileNameList(dir,"*.spx",list);
+	list.ss();
+	ModelSym *is;
+	while((is=list++)){
+		FILE *fp=fopen(is->dir(),"rb");
+		if(!fp)
+			continue;
+		GalaxyFile f;
+		f.path=is->dir();
+		char b[4096];
+		size_t n;
+		while((n=fread(b,1,sizeof(b),fp))>0)
+			f.text.append(b,n);
+		fclose(fp);
+		if(f.text.find("Galaxy(")==std::string::npos)
+			continue;
+		size_t p=f.text.find("galaxy.type=");
+		f.type=p==std::string::npos?StarTree::GV_SPIRAL:atoi(f.text.c_str()+p+12);
+		out.push_back(f);
+	}
+	list.free();
+}
 // Galaxy::placeChild() put a nebula or system just added in its place:
 // the nebulae first, then the systems. A nebula goes after the last
 // nebula; a system after the last system, else after the last nebula
@@ -1132,6 +1407,10 @@ void Galaxy::placeChild(NodeIF *n)
 
 // Galaxy::getInstance() Generate from the menu: a galaxy of the type chosen
 // (GN_RANDOM: any), with a random seed
+// - a variant of a saved galaxy of the type (Objects/Galaxy, see above); the
+//   spiral kinds without any: of a spiral (barred: with its preset's
+//   winding and core, as the bar follows the core), else of the built-in
+//   template; the other types without any: the preset and a color theme
 NodeIF *Galaxy::getInstance(NodeIF *prev,int type)
 {
 	int gv;
@@ -1146,10 +1425,59 @@ NodeIF *Galaxy::getInstance(NodeIF *prev,int type)
 	case GN_IRREGULAR:  gv=StarTree::GV_IRREGULAR; break;
 	default:            gv=(int)(StarTree::GV_TYPES*Rand())%StarTree::GV_TYPES; break;
 	}
-	setRseed(Rand());
-	setPreset(gv);
-	randomizeLook();
-	return this;
+	bool spiral=gv==StarTree::GV_SPIRAL||gv==StarTree::GV_BARRED
+		||gv==StarTree::GV_FLOCCULENT||gv==StarTree::GV_PECULIAR;
+	std::vector<GalaxyFile> files;
+	galaxyFiles(files);
+	std::vector<int> use;
+	for(size_t i=0;i<files.size();i++)
+		if(files[i].type==gv)
+			use.push_back((int)i);
+	if(use.empty()&&spiral)
+		for(size_t i=0;i<files.size();i++)
+			if(files[i].type==StarTree::GV_SPIRAL)
+				use.push_back((int)i);
+	const char *defexpr[4]={def_arms_expr,def_dust_expr,def_milkyway_expr,def_nursery_expr};
+	std::vector<GalaxyTemplate> partners(use.size());
+	for(size_t i=0;i<use.size();i++)
+		parseGalaxyTemplate(files[use[i]].text.c_str(),partners[i],defexpr);
+	Galaxy *g=0;
+	int srctype=StarTree::GV_SPIRAL;
+	if(use.size()){
+		const GalaxyFile &f=files[use[(int)(use.size()*Rand())%use.size()]];
+		NodeIF *n=TheScene->open_node(TheScene,(char*)f.path.c_str());
+		if(n&&n->typeValue()==ID_GALAXY){
+			g=(Galaxy*)n;
+			srctype=f.type;
+		}
+		else if(n)
+			delete n;
+		cout<<"Galaxy::getInstance "<<f.path<<(g?"":" - didn't open")<<endl;
+	}
+	if(!g){
+		g=this;
+		setPreset(gv);
+		if(!spiral){
+			cout<<"Galaxy::getInstance: no saved galaxies of the type - using the preset"<<endl;
+			setRseed(Rand());
+			randomizeLook();
+			return this;
+		}
+		cout<<"Galaxy::getInstance: no saved spirals - using the built-in template"<<endl;
+		GalaxyTemplate fb;
+		parseGalaxyTemplate(fallback_spiral,fb,defexpr);
+		applyTemplate(fb);
+	}
+	StarTree *t=(StarTree*)g->tree;
+	g->setRseed(Rand());
+	g->randomizeVariant(partners.data(),(int)partners.size());
+	if(gv==StarTree::GV_BARRED&&srctype!=StarTree::GV_BARRED){
+		t->twist_angle=0.7*(0.8+0.4*Rand());   // (as setPreset())
+		t->center_radius=0.3*(0.85+0.3*Rand());
+	}
+	t->gv.type=gv;
+	g->invalidate();
+	return g;
 }
 
 NodeIF *Orbital::getInstance(){
@@ -3263,7 +3591,7 @@ void Galaxy::set_vars()
 	exprs.set_var("shape.solidity",tree_mgr->shape_solidity,0);
 	exprs.set_var("color.mix",tree_mgr->color_mix,0);
 	exprs.set_var("color.bias",tree_mgr->color_bias,0);
-	static const char *dead[]={"noise.expr","color.expr","color.list",0};
+	static const char *dead[]={"noise.expr","color.expr","color.list","render.steps","dust.follow",0}; // (render.steps: the scene quality now; dust.follow: removed)
 	for(int i=0;dead[i];i++){
 		TNvar *v=exprs.getVar((char*)dead[i]);
 		if(v)
@@ -3291,11 +3619,14 @@ void Galaxy::set_vars()
 	TSET("gaps.stretch",gap_stretch);
 	TSET("arms.width",arm_widthc);
 	TSET("arms.waves",arm_waves);
+	TSET("gaps.density",gap_density);
+	TSET("young.inner",young_inner);
+	TSET("dust.lit",dust_lit);
+	TSET("dust.spread",dust_spread);
 	TSET("arms.ampl",arm_ampl);
 	// outside view model (always saved: an old file without it gets a type
 	// inferred from the shape settings, see get_vars())
 	exprs.set_var("galaxy.type",(double)tree_mgr->gv.type,1);
-	exprs.set_var("render.steps",(double)tree_mgr->gv.steps,tree_mgr->gv.steps!=tree_defs->gv.steps);
 	CSET("color.core",tree_mgr->gv.cbulge,tree_defs->gv.cbulge);
 	CSET("color.disk",tree_mgr->gv.cdisk,tree_defs->gv.cdisk);
 	CSET("color.arms",tree_mgr->gv.carm,tree_defs->gv.carm);
@@ -3367,8 +3698,6 @@ void Galaxy::get_vars()
 	TDGET("variability",fg_random);
 	TDGET("sky.exposure",sky_exposure);
 	TDGET("sky.stars",sky_stars);
-	if(exprs.get_local("render.steps",Td))
-		tree_mgr->gv.steps=clamp(Td.s,16,256);
 	if(exprs.get_local("galaxy.type",Td))
 		tree_mgr->gv.type=(int)clamp(Td.s,0,StarTree::GV_TYPES-1);
 	else
@@ -3394,6 +3723,10 @@ void Galaxy::get_vars()
 	TDGET("gaps.stretch",gap_stretch);
 	TDGET("arms.width",arm_widthc);
 	TDGET("arms.waves",arm_waves);
+	TDGET("gaps.density",gap_density);
+	TDGET("young.inner",young_inner);
+	TDGET("dust.lit",dust_lit);
+	TDGET("dust.spread",dust_spread);
 	// arm shape Ampl: old files the noise amplitude (it scaled the bend)
 	if(exprs.get_local("arms.ampl",Td))
 		tree_mgr->arm_ampl=Td.s;

@@ -274,6 +274,10 @@ public:
 	double gap_stretch;   // and between them
 	double arm_widthc;    // arm width (0.1..1; -1: from the preset and noise.cutoff, as old files)
 	double arm_waves;     // lift: waves up and down along the arms
+	double gap_density;   // star light between the arms (1: as the model, 0: none)
+	double young_inner;   // young stars (arms, clusters, nurseries) only outside this radius (0: no limit)
+	double dust_lit;      // dust lit by the core (0: none)
+	double dust_spread;   // tendrils of dust.expr out of the lanes into the gaps (0: none)
 	double arm_ampl;      // arm shape: Ampl of arms.expr (Structure tab)
 	double arm_width_value(); // the width the model uses (as arm_widthc)
 
@@ -347,7 +351,6 @@ public:
 		double arm_radius;   // radius of the arm pattern (x outer radius)
 		double gain, stretch;
 		double seed;         // noise offset (variations of a model)
-		int    steps;
 		Color  cbulge, cdisk, carm, chii;
 		Color  cdust; // glow of the dust (infrared images; alpha 0: none, dark dust)
 		Color  ccluster; // clusters of young stars (knots along the arms, nebula cores)
@@ -356,8 +359,10 @@ public:
 	GalaxyModel gv;       // model settings not taken from the shape controls
 	void volume_model(GalaxyModel &g); // gv + type defaults + shape controls
 	void set_volume_vars(class GLSLVarMgr &vars);
+	static int vol_steps(); // ray march steps of the outside view: from the scene quality
 	void render_volume();
-	static bool volume_quad(double eye[3]); // screen quad with the rays of the current matrix
+	static bool volume_quad(double eye[3], double *ms=0); // screen quad with the rays of the current matrix (in strips: ms the time of the last one)
+	double vol_ms;        // GPU time of the last render_volume() (ms): its number of strips
 	double model_radius()	{ return rmax>0?rmax:0.5*outer_radius*size;} // (as set_volume_vars())
 	double vol_eye[3];    // eye of the last render_volume() (galaxy coordinates)
 	unsigned int vstars_list; // star catalog of the outside view (display list)
