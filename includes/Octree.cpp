@@ -1909,22 +1909,6 @@ void StarTree::render_vol_stars()
 	glPopAttrib();
 }
 
-// night sky log (tuning): %TEMP%/vtx-nightsky.log (the app may have no console)
-#include <cstdarg>
-static void sky_log(const char *fmt,...)
-{
-	const char *tmp=getenv("TEMP");
-	std::string path=std::string(tmp?tmp:".")+"/vtx-nightsky.log";
-	FILE *fp=fopen(path.c_str(),"a");
-	if(!fp)
-		return;
-	va_list ap;
-	va_start(ap,fmt);
-	vfprintf(fp,fmt,ap);
-	va_end(ap);
-	fclose(fp);
-}
-
 //-------------------------------------------------------------
 // StarTree::update_sky() update the night sky (inside view)
 // - returns false if the eye is outside the region of the night sky
@@ -1965,11 +1949,7 @@ bool StarTree::update_sky()
 	}
 	bool changed=false;
 	if(sky_dirty || !sky_samples || moved>2*LY){
-		double tm=clock();
-		sky_log("march: dirty %d samples %d moved %g ly, eye %g %g %g ly\n",(int)sky_dirty,(int)(sky_samples!=0),
-			sky_samples?moved/LY:-1.0,TheScene->vpoint.x/LY,TheScene->vpoint.y/LY,TheScene->vpoint.z/LY);
 		march_sky();
-		sky_log("march: %g s\n",(clock()-tm)/CLOCKS_PER_SEC);
 		changed=true;
 	}
 	if(!sky_model) // the model couldn't be sampled: the outside view
@@ -2324,7 +2304,6 @@ void StarTree::march_sky()
 	// the light expression (milkyway.expr) has a scale of its own (offsets,
 	// amplitudes): light = density x this on average
 	sky_mscale=mscale*(dsum2>0 && esum>0?esum/dsum2:1);
-	sky_log("march: light scale esum %g dsum %g -> mscale %g, mR %g ly\n",esum,dsum2,sky_mscale,mR/LY);
 	if(!std::isfinite(sky_mscale) || sky_mscale<=0) // (a bad light expression value)
 		sky_mscale=mscale;
 #ifdef DEBUG_GALAXY
@@ -2762,11 +2741,11 @@ void StarTree::compose_sky()
 	double *A=new double[nray*SKY_NS];  // extinction (magnitudes)
 	double ntot=0;
 
-	// local star field: within the Render tab's "Near" distance stars use
-	// at least the average density around the eye, so every direction has
-	// nearby stars (the disk is thin; looking out of it would be empty)
-	// - the average over a fixed radius (the reference Near distance): the
-	//   count is normalized for it, not changed by Near in odd ways
+	// local star field: within the Near distance stars use at least the
+	// average density around the eye, so every direction has nearby stars
+	// (the disk is thin; looking out of it would be empty)
+	// - the average over a fixed radius (SKY_DNAKED, the reference Near
+	//   distance the count is normalized for)
 	double rnear=SKY_DNAKED*LY;
 	// Render tab Near distance: the sphere around the eye the visible stars
 	// are in (90% of them within it at exposure 0); smaller: fewer stars,
@@ -2806,17 +2785,17 @@ void StarTree::compose_sky()
 			dns_local=0.5*dsum/dcnt;
 		dtyp=dcnt>0?dsum/dcnt:0;
 	}
-	// star counts: the naked eye stars (Sky tab Density x SKY_NAKED over the
-	// whole sky at exposure 0) more where the stars around are denser than
-	// typical (toward the core), fewer where sparser. Visible fraction of
-	// the stars at distance d: (d/5 ly)^-2.5 (fainter with distance), cut
-	// off past dnaked (no star is that bright): the naked eye stars are
-	// mostly local, all over the sky, the band is glow; each magnitude of
-	// exposure: x10^0.5 the stars, x10^0.2 the distance (the band resolves)
-	// - was: no cut off, the count grew with distance (as sqrt): the stars
-	//   were mostly in the band and the sky away from it was all but empty
-	//   (dark with the band below the horizon), and there was no number
-	//   set for them
+	// star counts: the visible stars (Sky tab Density x SKY_NAKED over the
+	// whole sky at exposure 0, for Near at SKY_DNAKED) more where the stars
+	// around are denser than typical (toward the core), fewer where
+	// sparser. Visible fraction of the stars at distance d: (d/5 ly)^-2.5
+	// (fainter with distance), cut off past dnaked (Near/SKY_U90: no star
+	// is that bright): the visible stars are mostly local, all over the
+	// sky, the band is glow; each magnitude of exposure: x10^0.5 the stars,
+	// x10^0.2 the distance (the band resolves)
+	// - without the cut off the count grew with distance (as sqrt): the
+	//   stars were mostly in the band and the sky away from it all but
+	//   empty (dark with the band below the horizon)
 	double dnaked=fnear/LY/SKY_U90*pow(10,x/5); // cut off (ly)
 	double dref=SKY_DNAKED/SKY_U90;             // for the count (Near at the reference)
 	double e0sum=0; // count at exposure 0 (before scaling; no extinction)
@@ -2916,16 +2895,9 @@ void StarTree::compose_sky()
 		sky_inw=win;
 	}
 	sky_gamma=gm.stretch+(SKY_GAMMA-gm.stretch)*win;
-	{
-		int nbad=0;
-		for(int i=0;i<nray*3;i++)
-			if(!std::isfinite(L[i]) || L[i]<0){
-				L[i]=0;
-				nbad++;
-			}
-		if(nbad)
-			sky_log("band: %d bad light values (set to 0)\n",nbad);
-	}
+	for(int i=0;i<nray*3;i++) // (a bad light expression value: no NaN in the band)
+		if(!std::isfinite(L[i]) || L[i]<0)
+			L[i]=0;
 	for(int i=0;i<nray*3;i++)
 		L[i]=(float)pow((double)L[i],sky_gamma);
 	float *Y=new float[nray];
@@ -2946,7 +2918,8 @@ void StarTree::compose_sky()
 		// same picture on both sides of the switch)
 		if(TheScene->viewobj!=object)
 			gout*=std::max(pow(std::max(sky_band,0.0),0.75),0.05);
-		sky_log("band: outside gain %g stretch %g -> %g, inside gain %g\n",gm.gain,gm.stretch,gout,gain);
+		// (Bright 0: an inside gain of 0, and log(0) x 0 is NaN, a black sky;
+		// then the outside view's gain alone)
 		if(std::isfinite(gout) && gout>0 && std::isfinite(gain) && gain>0)
 			gain=exp(log(gout)*(1-win)+log(gain)*win);
 		else if(std::isfinite(gout) && gout>0)
@@ -2957,13 +2930,6 @@ void StarTree::compose_sky()
 	// even glow over the whole sky; seen from outside it is ~0 anyway
 	std::nth_element(Y,Y+nray/10,Y+nray);
 	sky_black=std::min(1-exp(-gain*Y[nray/10]),0.8);
-	{
-		double lmax=0;
-		for(int i=0;i<nray*3;i++)
-			lmax=std::max(lmax,(double)L[i]);
-		sky_log("band: inside %g gamma %g gain %g yref %g Y10%% %g Lmax %g black %g model %d\n",
-			win,sky_gamma,gain,yref,(double)Y[nray/10],lmax,sky_black,(int)sky_model);
-	}
 	// GPU ray march (galaxy.frag) uses the same light model
 	sky_q=q;
 	sky_d0=d0/LY;
@@ -3143,21 +3109,13 @@ void StarTree::compose_sky()
 	if(getenv("VTX_SKYDUMP"))
 		dump_sky(getenv("VTX_SKYDUMP"),gain);
 #endif
-	// (each time the night sky is composed: the star counts for tuning, in
-	// %TEMP%\vtx-nightsky.log: the app may have no console)
-	{
-		const char *tmp=getenv("TEMP");
-		std::string path=std::string(tmp?tmp:".")+"/vtx-nightsky.log";
-		FILE *fp=fopen(path.c_str(),"a");
-		if(fp){
-			fprintf(fp,"night sky: density %g x %g (local/typical), %d stars (expected %g) + %d in star clouds, exposure %g, inside %g; brighter than the limit by 0..6+ mag:",
-				sky_stars,ratio,ncat,ntot,sky_nstars-ncat,x,sky_inw);
-			for(int i=0;i<7;i++)
-				fprintf(fp," %d",hist[i]);
-			fprintf(fp,"\n");
-			fclose(fp);
-		}
-	}
+#ifdef DEBUG_GALAXY
+	cout<<"night sky: density "<<sky_stars<<" x "<<ratio<<" (local/typical), "<<ncat<<" stars (expected "<<ntot<<") + "<<sky_nstars-ncat<<" in star clouds, exposure "<<x;
+	cout<<" brighter than limit by 0..6+ mag:";
+	for(int i=0;i<7;i++)
+		cout<<" "<<hist[i];
+	cout<<endl;
+#endif
 }
 
 //-------------------------------------------------------------

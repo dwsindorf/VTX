@@ -14,10 +14,11 @@ uniform vec4 sky_p4;       // black level
 varying vec3 Dir;
 
 #define SKY_NS 48
-// dust samples per distance step (milkyway()): 12, a footprint of ~0.025 x
-// the distance, as the outside view's (galaxy_vol.frag: 0.3 x its step);
-// with 4 only the largest orders of the clouds were left (smooth shapes,
-// sharp creases of a NABS expression, where the outside view has clumps)
+// dust samples per distance step at most (milkyway(): fewer where the dust
+// is thin): 12, a footprint of ~0.025 x the distance, as the outside view's
+// (galaxy_vol.frag: 0.3 x its step); with 4 only the largest orders of the
+// clouds were left (smooth shapes, sharp creases of a NABS expression,
+// where the outside view has clumps)
 #define SKY_DSUB 12
 
 // ---- GPU dust: dust.expr (Galaxy::setProgram(), like NPZ for volume clouds)
@@ -173,8 +174,8 @@ vec4 milkyway(vec3 d, vec2 uv){
             float res=dm<d0?1.0:pow(dm/d0,-2.5); // resolved fraction
             vec3 E=m*(1.0-res)*s.rgb;            // s.rgb: color*light (per ly)
 #ifdef SKY_DUST
-            // clouds: SKY_DSUB sub-steps per distance step (about the outside
-            // view's step length at the same distance), each in the middle of
+            // clouds: up to SKY_DSUB sub-steps per distance step (about the
+            // outside view's step length at the same distance), each in the middle of
             // its sub-step with a footprint of the sub-step's length (or 2
             // pixels): the clouds blurred over the distance each sample stands
             // for, so no slices (hatching) and the same clouds from pixel to
