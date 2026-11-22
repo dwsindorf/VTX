@@ -864,7 +864,12 @@ void VtxSceneDialog::replaceSelected(NodeIF *newobj){
 	// transfer the view if the old object is (or contains) the viewobj
 	// (e.g. replacing a planet while viewing one of its moons)
 	bool vo=is_object && TheScene->containsViewobj((ObjectNode*)oldobj);
-	if(vo)
+	// - a galaxy replaced by a galaxy keeps its nebulae and systems
+	//   (Universe::replaceChild()): a view from one of them (or inside one)
+	//   stays where it is
+	bool keepview=vo && oldobj->typeValue()==ID_GALAXY && newobj->typeValue()==ID_GALAXY
+		&& TheScene->viewobj!=(ObjectNode*)oldobj;
+	if(vo && !keepview)
 	   TheScene->viewobj=(ObjectNode *)newobj;
 	// clear stale pick state so change_view(ORBITAL) inside replaceNode
 	// can't redirect viewobj back to the detached old object
@@ -874,6 +879,8 @@ void VtxSceneDialog::replaceSelected(NodeIF *newobj){
     // object nodes return the detached old node, terrain nodes (TNmap,
     // TNlayer) keep 'this' in the tree and return it - so track both
     NodeIF *keep=oldobj->replaceNode(newobj);
+    if(keepview)
+    	TheScene->selobj=TheScene->viewobj;
     NodeIF *sel=is_object?newobj:keep;
     if(!sel)
     	sel=newobj;

@@ -139,6 +139,7 @@ public:
 	double vstride;
 	double gstride;
 	double astride;
+	double rstride;  // no surface (a galaxy): step as a fraction of the distance to the center (, and . halve, double it)
 
 	double speed;
 	double view_step;

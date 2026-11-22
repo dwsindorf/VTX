@@ -1475,6 +1475,22 @@ NodeIF *Galaxy::getInstance(NodeIF *prev,int type)
 		t->twist_angle=0.7*(0.8+0.4*Rand());   // (as setPreset())
 		t->center_radius=0.3*(0.85+0.3*Rand());
 	}
+	// night sky (the view from a planet inside it): its own settings, not
+	// the template's. The templates are tuned for the outside view (bright
+	// band, few novae), which from a planet gave a washed out band and few
+	// visible stars; these are close to a hand tuned Milky Way sky (dark
+	// sky, a moderate band, many crisp stars), varied a little
+	if(gv!=StarTree::GV_ELLIPTICAL && gv!=StarTree::GV_GLOBULAR && gv!=StarTree::GV_IRREGULAR){
+		t->sky_band=0.5*(0.8+0.4*Rand());
+		t->sky_exposure=0;
+		t->sky_stars=20;
+		t->fgpt1=3;                                        // near.size
+		t->fgfar=1000*LY;                                  // near.distance: night sky stars within it
+		t->nova_density=0.05*pow(10.0,0.6*(Rand()-0.5));   // ~0.025..0.1
+		t->nova_size=1+0.5*Rand();
+		t->fg_random=2+Rand();                             // variability
+		t->bg_random=2*(0.85+0.3*Rand());                  // far.random: night sky dust
+	}
 	t->gv.type=gv;
 	g->invalidate();
 	return g;
@@ -1525,6 +1541,36 @@ NodeIF *Universe::addAfter(NodeIF *b,NodeIF *c){
 
 NodeIF *Universe::replaceChild(NodeIF *c,NodeIF *n){
 	((Orbital*)n)->setOrbitFrom((Orbital*)c);
+	// a galaxy replaced by a galaxy: the new one gets the old one's nebulae
+	// and systems, in order (each taken out of the old one directly, not by
+	// its removeChild(), which moves the view off a system it takes out)
+	if(c->typeValue()==ID_GALAXY && n->typeValue()==ID_GALAXY){
+		Galaxy *o=(Galaxy*)c,*g=(Galaxy*)n;
+		g->tilt=o->tilt; // (its orientation: the view and the systems stay put)
+		// its disk radius (0.5 x radius.outer x size): the systems stay at
+		// the same place in the disk (a saved template is 10000 ly)
+		{
+			StarTree *ot=(StarTree*)o->tree,*nt=(StarTree*)g->tree;
+			if(ot&&nt&&nt->outer_radius>0){
+				nt->size=ot->size*ot->outer_radius/nt->outer_radius;
+				g->size=nt->size;
+				g->invalidate();
+			}
+		}
+		LinkedList<Object3D*> keep;
+		Object3D *obj;
+		o->children.ss();
+		while((obj=o->children++))
+			if(obj->typeValue()==ID_NEBULA||obj->typeValue()==ID_SYSTEM)
+				keep.add(obj);
+		keep.ss();
+		while((obj=keep++)){
+			o->children.remove(obj);
+			obj->setParent(g);
+			g->placeChild(obj);
+		}
+		cout<<"Universe::replaceChild moved "<<keep.size<<" nebulae and systems"<<endl;
+	}
 	if(c->hasChild(TheScene->viewobj)){
 		Orbital * m=(Orbital *)c;
 		m->children.remove(TheScene->viewobj);
@@ -2793,6 +2839,14 @@ void Galaxy::select()
 //-------------------------------------------------------------
 void Galaxy::adapt()
 {
+	// the view of the galaxy: movement changes TheScene->radius only (the
+	// distance from the center: a galaxy's radius() is 0); height follows
+	// it, as for the planets (Spheroid), so the HT readout tracks the moves
+	// and a save restores the view (a file's view is made from height)
+	if(TheScene->viewobj==this && !TheScene->cartesion()){
+		TheScene->height=TheScene->radius-TheScene->gndlvl;
+		TheScene->elevation=TheScene->radius;
+	}
  	if(isEnabled() && TheScene->far_pass()){
 		set_ref();
 		set_point();
@@ -3221,7 +3275,11 @@ void Galaxy::render_object()
 		// near the switch to the outside view: its star catalog too (the
 		// bright stars of the galaxy seen from outside), fading out farther
 		// in where the night sky has its own stars
-		if(stars->sky_model && stars->sky_inw<0.98){
+		// - only for views of the galaxy itself (the switch from outside):
+		//   from a planet or a system the night sky's catalog has the stars
+		//   (naked eye counts, Density, Exposure); these were big stars on
+		//   top of it near the rim that Density and Exposure didn't change
+		if(stars->sky_model && stars->sky_inw<0.98 && TheScene->viewobj==this){
 			stars->vol_eye[0]=TheScene->vpoint.x;
 			stars->vol_eye[1]=TheScene->vpoint.y;
 			stars->vol_eye[2]=TheScene->vpoint.z;

@@ -4,6 +4,8 @@ uniform sampler2D startex;
 uniform sampler2D skytex;  // milky way band (StarTree::compose_sky())
 uniform sampler3D skyvol;  // ray march samples: rgb color*light, a light+density
 uniform sampler3D skydust; // ray march samples: r dust (CPU), g dust layer envelope
+uniform sampler3D skyspread; // r web, g Dust Spread (envelope units), b lanes' wide profile, a Dust Lit (x sky_litc)
+uniform vec3 sky_litc;     // Dust Lit color (night sky light per unit of dust)
 uniform vec4 sky_p1;       // first distance (ly), step ratio, resolved distance (ly), gain
 uniform vec4 sky_p2;       // dust optical depth/ly, stretch, detail, dust detail
 uniform vec4 sky_p3;       // pixel angle, ray spacing angle, volume available, samples from the galaxy model (1 + how far in the eye is: 0..1)
@@ -12,6 +14,11 @@ uniform vec4 sky_p4;       // black level
 varying vec3 Dir;
 
 #define SKY_NS 48
+// dust samples per distance step (milkyway()): 12, a footprint of ~0.025 x
+// the distance, as the outside view's (galaxy_vol.frag: 0.3 x its step);
+// with 4 only the largest orders of the clouds were left (smooth shapes,
+// sharp creases of a NABS expression, where the outside view has clumps)
+#define SKY_DSUB 12
 
 // ---- GPU dust: dust.expr (Galaxy::setProgram(), like NPZ for volume clouds)
 // SKY_DUST  the expression (Noise(id) calls, noise_funcs.h)
@@ -42,7 +49,11 @@ float sky_cloud(float v, vec4 e){
     return e.z*8.0*d*d;
 }
 // cloud amount (0..2) at distance dist (ly) along d; foot: footprint (ly)
+// - SkyDustN: the expression's value in its range (0..4, as DustN in
+//   galaxy_model.h; 0.5 with no variation): past 1 the web, and Dust Spread
+float SkyDustN=0.5;
 float sky_dust(vec3 d, float dist, float foot){
+    SkyDustN=0.5;
     float s=1.0/sky_dp.z;
     float w=log2(0.5/(foot*s));  // highest resolved frequency (dust units)
     float t=clamp((w-sky_dp.x)*sky_dp.y,0.0,float(SKY_NTAB-1));
@@ -61,6 +72,9 @@ float sky_dust(vec3 d, float dist, float foot){
     v1=Vertex1.xyz;
     Constants1=vec4(0.0);
     float val=vec4(SKY_DUST).x;
+    float n0=sky_dtab[i0].w>=0.0?0.5:clamp((val-sky_dtab[i0].x)*sky_dtab[i0].y,0.0,4.0);
+    float n1=sky_dtab[i1].w>=0.0?0.5:clamp((val-sky_dtab[i1].x)*sky_dtab[i1].y,0.0,4.0);
+    SkyDustN=mix(n0,n1,t-float(i0));
     return mix(sky_cloud(val,sky_dtab[i0]),sky_cloud(val,sky_dtab[i1]),t-float(i0));
 }
 #endif
@@ -133,22 +147,6 @@ vec4 milkyway(vec3 d, vec2 uv){
         float dns=s.a;
         if(dns>0.0){
             vec2 dt=texture3D(skydust,vec3(uv,(float(k)+0.5)/float(SKY_NS))).rg;
-#ifdef SKY_DUST
-            float dust=dt.g>1e-3?dt.g*sky_dust(d,dm,dm*pix*2.0):0.0;
-            if(sky_p3.w>0.5 && dt.g>1e-3){
-                // dust as in the galaxy model (its lanes are partly smooth).
-                // One cloud value stands for the whole distance step, which
-                // is long far away: mostly the clouds at the scale of the
-                // step, easing to the fine clouds alone farther into the
-                // disk (the detailed dust of the sky seen from within)
-                float cs=sky_dust(d,dm,max(0.3*dd,dm*pix*2.0));
-                float cf=dust/dt.g;
-                float c=mix(0.65*cs+0.35*cf,cf,clamp(sky_p3.w-1.0,0.0,1.0));
-                dust=dt.g*(0.15+0.85*c);
-            }
-#else
-            float dust=dt.r;
-#endif
             vec3 p=sky_eye+d*dm;
             // detail: octaves between the ray spacing and ~2 pixels
             float lam=dm*ray;          // ray spacing (ly) at this distance
@@ -173,9 +171,63 @@ vec4 milkyway(vec3 d, vec2 uv){
             float m=exp(detail*n);                       // mean ~1
             float md=exp(ddetail*3.0*fil);
             float res=dm<d0?1.0:pow(dm/d0,-2.5); // resolved fraction
+            vec3 E=m*(1.0-res)*s.rgb;            // s.rgb: color*light (per ly)
+#ifdef SKY_DUST
+            // clouds: SKY_DSUB sub-steps per distance step (about the outside
+            // view's step length at the same distance), each in the middle of
+            // its sub-step with a footprint of the sub-step's length (or 2
+            // pixels): the clouds blurred over the distance each sample stands
+            // for, so no slices (hatching) and the same clouds from pixel to
+            // pixel
+            // - one sample per step with 0.3 x the step: only the lowest
+            //   orders of the clouds (smooth shapes, sharp cusps); jittered
+            //   per pixel with a finer footprint: each pixel got other clouds
+            //   (speckle, an even haze in place of the clouds)
+            // - the step's light is dimmed sub-step by sub-step by its own
+            //   dust too: a step is ~30% of the distance, and the star
+            //   nurseries in the dust lanes shone through the dust in front
+            //   of them in the same step (hidden in the outside view)
+            vec4 sp=texture3D(skyspread,vec3(uv,(float(k)+0.5)/float(SKY_NS)));
+            if(dt.g>1e-3 || sp.r>1e-3 || sp.g>1e-3){
+                // sub-steps for the step's optical depth at most (its dust
+                // envelope): ~0.1 each, 1 where the dust is thin (most steps
+                // close by, Dust Spread in the gaps everywhere: 12 noise
+                // samples on every step of every pixel were ~1 s a frame)
+                float tmax=taus*m*(dt.g*1.85+sp.r+sp.g)*dd; // (clouds up to 2: 0.15+0.85*2)
+                int nsub=int(clamp(ceil(tmax/0.1),1.0,float(SKY_DSUB)));
+                float du_len=dd/float(nsub);
+                for(int u=0;u<SKY_DSUB;u++){
+                    if(u>=nsub)
+                        break;
+                    float dj=dist*pow(q,(float(u)+0.5)/float(nsub));
+                    float c=sky_dust(d,dj,max(du_len,dj*pix*2.0));
+                    // the model's lanes are partly smooth (galaxy_model.h)
+                    float du=sky_p3.w>0.5?dt.g*(0.15+0.85*c):dt.g*c;
+                    // as the outside view (galaxy_model.h): the web, where the
+                    // expression's amplitude and offset push it past its range,
+                    // and Dust Spread, tendrils out of the lanes into the gaps
+                    float nd=SkyDustN;
+                    du+=sp.r*smoothstep(0.95,1.4,nd);
+                    if(sky_p4.y>0.0)
+                        du+=sp.g*smoothstep(0.55,0.85,sp.b+2.0*sky_p4.y*(min(nd,1.5)-0.5));
+                    // half the sub-step's own dust in front of its light
+                    float dtau=taus*m*du*du_len;
+                    vec3 T=exp(-(tau+0.5*dtau)*vec3(0.6,0.8,1.0)); // dust reddens
+                    // Lighting tab Dust Lit: the light of the core the clouds
+                    // scatter (the model's samples leave it out: smooth there),
+                    // near ones too (not resolved into stars)
+                    L+=(E+sp.a*du*sky_litc)*du_len*T;
+                    tau+=dtau;
+                }
+            }
+            else
+                L+=E*dd*exp(-tau*vec3(0.6,0.8,1.0));
+#else
+            float dust=dt.r;
             vec3 T=exp(-tau*vec3(0.6,0.8,1.0));  // dust reddens
-            L+=m*dd*(1.0-res)*s.rgb*T;           // s.rgb: color*light
+            L+=E*dd*T;
             tau+=taus*md*m*dust*dd;              // dust: dust*density
+#endif
             if(tau>12.0) // opaque: nothing beyond shows (exp(-0.6*12)<1e-3)
                 break;
         }
@@ -261,7 +313,9 @@ float alpha;
     if(INDX<0.0){ // night sky star: round dot with a soft edge
         vec2 pc=gl_PointCoord.xy*2.0-1.0;
         float r2=dot(pc,pc);
-        texcol=vec4(exp(-4.0*r2)*(1.0-smoothstep(0.8,1.0,r2)));
+        // (a flatter center: small dots, 2-3 pixels, were mostly the dim
+        // edge of the profile, faint stars all but invisible)
+        texcol=vec4(exp(-2.0*r2)*(1.0-smoothstep(0.8,1.0,r2)));
     }
     else{
         vec2 l_uv=sprite(INDX);
@@ -271,7 +325,8 @@ float alpha;
 	vec4 color=Color;
 	alpha=texcol.a;
 	color.a=alpha*Color.a;
-	float f=color_mix*texcol.a*texcol.a;
+	// (white centers: the sprites; night sky dots keep their color)
+	float f=INDX<0.0?0.0:color_mix*texcol.a*texcol.a;
 	color.rgb=color.rgb*(1.0-f)+vec3(1.0)*f;
     color.a*=length(color);
 	gl_FragData[0] = color;

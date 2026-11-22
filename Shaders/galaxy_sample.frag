@@ -23,6 +23,8 @@ void main(void) {
     float lat=gs_lat[int(gl_FragCoord.y)];
     vec3 dir=vec3(cos(lat)*cos(lon),sin(lat),cos(lat)*sin(lon));
     vec4 sum=vec4(0.0);
+    vec3 sum2=vec3(0.0); // web, Dust Spread amplitudes, wide profile (x spread)
+    float lsum=0.0, dsum=0.0; // Dust Lit per unit dust (dust weighted)
     float wsum=0.0;
     for(int i=0;i<GS_SUB;i++){
         // equal ratios along the step: weights ~ the length each stands for
@@ -30,7 +32,14 @@ void main(void) {
         EyeDist=t;
         vec3 L=galaxy(gs_eye+dir*t);
         sum+=t*vec4(L,Dust);
+        sum2+=t*vec3(EnvWeb,EnvSpread,EnvWide*EnvSpread);
+        lsum+=t*Dust*EnvLit;
+        dsum+=t*Dust;
         wsum+=t;
     }
     gl_FragData[0]=sum/wsum;
+    // second target: the dust that the dust expression's value adds (the
+    // web, Dust Spread: galaxy.frag), the wide profile where there's spread,
+    // the light the dust scatters per unit of it (Dust Lit)
+    gl_FragData[1]=vec4(sum2.x/wsum,sum2.y/wsum,sum2.y>0.0?sum2.z/sum2.y:0.0,dsum>0.0?lsum/dsum:0.0);
 }

@@ -27,6 +27,9 @@ varying vec3 Org;
 
 #include "galaxy_model.h"
 
+#define VOL_SUB 4        // sub-samples of a step with dense dust
+#define VOL_REFINE 0.05  // optical depth of a step above which it's sub-sampled
+
 void main(void) {
     vec3 d=normalize(Dir);
     vec3 o=Org*gv_iR;
@@ -44,7 +47,9 @@ void main(void) {
     bool inside=tnear<=0.0;
     float ds=span/float(N);
     // jitter the start: no banding from the regular steps
-    float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+    // - white noise: interleaved gradient noise has a diagonal structure
+    //   that showed as fine hatching in contrasty dust (eye in the model)
+    float jit=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
     float t=tnear+jit*ds;
     vec3 L=vec3(0.0);
     vec3 tau=vec3(0.0);
@@ -62,8 +67,29 @@ void main(void) {
         StepLen=ds;
         vec3 e=galaxy(p);
         vec3 Tr=exp(-tau*ext);
-        L+=e*Tr*ds;
-        tau+=Dust*ds;
+        if(Dust*ds>VOL_REFINE){
+            // dense dust in this step: one sample at a random place in it
+            // decided per pixel whether the step was dark (speckle, at any
+            // step count): VOL_SUB even sub-samples across the step (same
+            // jitter within each), the light of each dimmed by the dust
+            // before it
+            float t0=t-jit*ds; // start of the step (inside: ~, steps grow slowly)
+            float dss=ds/float(VOL_SUB);
+            StepLen=dss;
+            for(int j=0;j<VOL_SUB;j++){
+                float tj=t0+(float(j)+jit)*dss;
+                EyeDist=tj;
+                vec3 ej=galaxy(o+d*tj);
+                Tr=exp(-tau*ext);
+                L+=ej*Tr*dss;
+                tau+=Dust*dss;
+            }
+            Tr=exp(-tau*ext);
+        }
+        else{
+            L+=e*Tr*ds;
+            tau+=Dust*ds;
+        }
         if(Tr.r<0.003)
             break;
         t+=ds;

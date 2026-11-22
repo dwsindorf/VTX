@@ -121,6 +121,7 @@ void View::reset()
 	fov=dflt_fov;
 	view_step=2.0;
 	zoom=vstride=hstride=1;
+	rstride=0.05;
 	zfar=1000;
 	znear=0.001;
 	gstride=0.1*LY;
@@ -163,6 +164,7 @@ void View::reset(View *v)
 	zoom=v->zoom;
 	hstride=v->hstride;
 	vstride=v->vstride;
+	rstride=v->rstride;
 	astride=v->astride;
 
 	gpoint=v->gpoint;
@@ -1448,9 +1450,10 @@ void View::auto_delv() {
 			delv = zoom * vstride * ((1.0 - exp(-(radius - minr) / minr))) + minh;
 		}
 	} else
-		// no surface (a galaxy seen from space): at least 5% of the distance
-		// to its center per step, so a view from far out gets there
-		delv = zoom * (vstride > 0.05*radius ? vstride : 0.05*radius);
+		// no surface (a galaxy seen from space): a fraction of the distance
+		// to its center per step (rstride: 5%, so a view from far out gets
+		// there; , and . halve and double it, for small steps close in)
+		delv = zoom * rstride * radius;
 	//cout<<" vstride:"<<vstride<<" radius:"<<radius<<" minr:"<<minr<<" minh:"<<minh<<" delv:"<<delv/MILES<<endl;
 }
 
@@ -1467,6 +1470,7 @@ void View::reset_stride()
 {
     hstride=2.0;
     vstride=0.02;
+    rstride=0.05;
     gstride=0.1*LY;
     auto_delv();
     auto_delh();
@@ -1495,12 +1499,14 @@ void View::increase_vstride()
 {
 	gstride*=2;
 	vstride*=2;
+	rstride=std::min(2*rstride,0.5);
 	auto_delv();
 }
 void View::decrease_vstride()
 {
 	gstride*=0.5;
 	vstride*=0.5;
+	rstride=std::max(0.5*rstride,1e-4);
 	auto_delv();
 }
 

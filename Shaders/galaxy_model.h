@@ -250,6 +250,15 @@ float spiral_noise(float lr, float phase, float along, float across, float s){
 
 // galaxy at p: rgb emission; dust density in Dust, arm factor in Arms
 float Dust;
+#ifdef SKY_ENV
+// night sky samples (galaxy_sample.frag): the dust the dust expression's
+// value adds per unit of it (galaxy.frag applies them): the web, Dust
+// Spread, and the lanes' wide profile that Dust Spread is cut from
+float EnvWeb=0.0, EnvSpread=0.0, EnvWide=0.0;
+// Dust Lit: the light the dust scatters per unit of it (galaxy.frag adds
+// it with its clouds: lit clumps, as the outside view)
+float EnvLit=0.0;
+#endif
 float Arms;
 bool  DustOnly=false; // only Dust wanted (galaxy_stars.vert: the dust toward the eye): no young disk light
 int   T;     // type (gv_type.x)
@@ -524,6 +533,15 @@ vec3 disk_galaxy(vec3 p){
         dc*=1.7*smoothstep(-0.35,0.6,patch);
     }
 #endif
+#ifdef SKY_ENV
+    // night sky samples: the patches of the clouds too (smooth, at the
+    // scale of the arms: the samples resolve them), the night sky's clouds
+    // (galaxy.frag) take the place of dust_cloud()
+    if(T!=5 && gv_dust.x>0.0){
+        float patch=spiral_noise(lr,phase,4.5,m*3.0,seed*5.9)+0.5*spiral_noise(lr,phase,10.0,m*8.0,seed*2.9);
+        dc=1.7*smoothstep(-0.35,0.6,patch);
+    }
+#endif
     if(T==3){ // flocculent: many short arm segments
         // noise along the arms (log radius) and across them (phase, as
         // a circle: no seam where the angle wraps)
@@ -641,6 +659,7 @@ vec3 disk_galaxy(vec3 p){
         float hd=gv_dust.z*hz;
         float zdu=sech2(y/hd)/(2.0*hd);
         float lane;
+        float envweb=0.0,envspr=0.0,envwide=0.0; // (SKY_ENV: see below)
         if(T==5){ // faint rings
             float rr=(r-2.5*Rb)/(0.5*Rb);
             float rr2=(r-4.0*Rb)/(0.6*Rb);
@@ -663,6 +682,18 @@ vec3 disk_galaxy(vec3 p){
             // web: where the dust expression's amplitude and offset push it
             // past its range, dust filaments across the whole disk
             lane+=0.5*smoothstep(0.95,1.4,wc)*(1.0-0.5*arms);
+#ifdef SKY_ENV
+            // night sky samples: the web and Dust Spread depend on the dust
+            // expression's value, which galaxy.frag has per pixel: their
+            // amplitudes and the lanes' wide profile go to it (EnvWeb etc.)
+            envweb=0.5*(1.0-0.5*arms);
+            if(gv_dspread>0.0){
+                float s=gv_dspread;
+                float wl=(0.45+2.5*s)*w;
+                envwide=max(arm_profile(pd+doff,m,wl),sec2*arm_profile(pd+PI/m+doff,m,0.9*wl));
+                envspr=1.6*min(3.0*s,1.0)*(1.0-0.7*ln);
+            }
+#endif
 #ifdef SKY_DUST
             // Lighting tab Dust Spread: tendrils of the dust expression
             // reaching out of the lanes into the gaps. The expression's value
@@ -699,13 +730,26 @@ vec3 disk_galaxy(vec3 p){
         float base=T==5?0.0:0.03;
         lane*=af;
         Dust=gv_dust.x*exp(-r/(2.8*Rd))*zdu*taper*inner*(base+lane);
+#ifdef SKY_ENV
+        {
+            float fm=gv_dust.x*exp(-r/(2.8*Rd))*zdu*taper*inner*af; // (lane*=af)
+            EnvWeb=fm*envweb;
+            EnvSpread=fm*envspr;
+            EnvWide=envwide;
+        }
+#endif
         // Lighting tab Dust Lit: the dust scatters the light of the core
         // (falling off with distance from it), reddened, most on the side
         // facing it
         if(gv_shape2.w>0.0){
             float Rb2=max(gv_bulge.x,0.02);
             float ic=gv_bulge.z*Rb2/(r*r+Rb2*Rb2);
+#ifdef SKY_ENV
+            // (the clouds' lit side: dlit up to 1 there, ~0.4 on average)
+            EnvLit=gv_shape2.w*0.05*0.4*ic;
+#else
             L+=gv_shape2.w*0.05*Dust*dlit*ic*gv_cbulge*vec3(1.0,0.75,0.5);
+#endif
         }
     }
     Arms=arms;
@@ -715,6 +759,9 @@ vec3 disk_galaxy(vec3 p){
 vec3 galaxy(vec3 p){
     Dust=0.0;
     Arms=0.0;
+#ifdef SKY_ENV
+    EnvWeb=EnvSpread=EnvWide=EnvLit=0.0;
+#endif
     vec3 L;
     if(T==0 || T==4)
         L=ellipsoid(p);

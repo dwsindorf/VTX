@@ -289,6 +289,7 @@ public:
 	unsigned int sky_tex; // milky way texture (star clouds, debug dump, fallback)
 	unsigned int sky_vol; // march samples as 3D textures for the GPU ray march
 	unsigned int sky_dvol;
+	unsigned int sky_svol; // the web, Dust Spread, Dust Lit (skyspread: see sky_spr)
 	// GPU ray march parameters (galaxy.frag), set in march/compose
 	double sky_q;         // distance step ratio
 	double sky_d0;        // resolved star distance (ly)
@@ -307,6 +308,12 @@ public:
 	//   flat value (>=0: no variation left, uniform mean extinction)
 	enum { SKY_NTAB=40 };
 	float  *sky_env;
+	// - sky_spr: per march sample, the dust the expression's value adds
+	//   (galaxy_model.h): web amplitude, Dust Spread amplitude (units of
+	//   the envelope), the lanes' wide profile Dust Spread is cut from,
+	//   Dust Lit: the light scattered per unit of dust (x sky_litc)
+	float  *sky_spr;
+	float  sky_litc[3]; // Dust Lit color, model -> night sky units
 	float  sky_dtab[SKY_NTAB*4];
 	bool   sky_dtab_ok;
 	static double sky_dtab0;  // w of the first entry
@@ -317,7 +324,7 @@ public:
 	void set_sky_vars(class GLSLVarMgr &vars);
 	unsigned int sky_dlist; // star display list
 	Point  sky_eye;       // eye position of the last march
-	enum { SKY_NPARAMS=12 };
+	enum { SKY_NPARAMS=13 };
 	double sky_params[SKY_NPARAMS]; // settings used in the last compose
 	bool   sky_dirty;     // galaxy changed: march again
 	bool   sky_active;    // sky mode used in the last render
@@ -374,7 +381,7 @@ public:
 	Point *vstars_pick;   // bright stars of the catalog (tree-local): the
 	int    vstars_npick;  // stars that can be picked in the outside view
 	bool   vol_view();    // volumetric outside view (not inside, no night sky)
-	float *sample_model(double q, double R); // model samples for the night sky
+	float *sample_model(double q, double R, float **extra); // model samples for the night sky
 	void draw_vol_selpt(); // selected star of the outside view
 	void set_vol_stars_vars(class GLSLVarMgr &vars);
 

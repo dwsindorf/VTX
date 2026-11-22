@@ -5,101 +5,96 @@ Scene() {
 		theta=79.7537;
 		height=5584.91 ft;
 		gndlvl=6462.16 ft;
-		time=2196.46;
-		vstride=0.02;
+		time=-25186.1;
+		vstride=1;
 		hstride=1;
 		astride=1;
-		zoom=0.0015;
-		minh=5.68182e-10;
-		heading=170;
-		tilt=4;
+		zoom=1;
+		minh=9.4697e-10;
+		heading=163;
+		tilt=5;
+		angle=5;
 		fov=35;
 		gstride=586570;
 		viewobj=Universe.1.Galaxy.2.System.1.Planet.1;
 	}
 	View{
-		time=-25186.1;
-		delt=18.3232;
-		heading=167;
-		tilt=2;
-		angle=1;
-		minr=0.00150122;
+		heading=169;
+		vstride=0.02;
+		zoom=0.0015;
+		minh=5.68182e-10;
+		radius=0.00150228;
 	}
 	View{
-		tilt=4;
+		minr=0.00150122;
 	}
 	Universe {
-		Galaxy(9000) {
-			center.bias=0.375;
-			center.radius=0.5;
-			color.bias=0.27776;
-			color.mix=0.08334;
-			compression=0.70834;
-			density=2;
-			diffusion=1.28457;
-			far.density=1.33336;
-			far.distance=1.17314e+08;
-			far.random=4;
-			gradient=0;
-			name="Spiral3";
-			near.size=0.25;
-			noise.cutoff=-0.08332;
-			noise.vertical=0.34722;
-			nova.density=0.05556;
-			nova.size=0.9028;
+		Galaxy(10000) {
+			arms.ampl=1.18967;
+			arms.lift=0.00507902;
+			arms.stretch=0;
+			arms.warp=0.0289013;
+			arms.waves=0.915493;
+			arms.width=0.249195;
+			center.bias=0.889015;
+			center.radius=0.117478;
+			color.arms=Color(0.85,0.94,1,0.93);
+			color.clusters=Color(1,0.99,0.98,0.86);
+			color.core=Color(1,1,0.96,0.9);
+			color.disk=Color(0.55,0.31,0.02,0.15);
+			color.dust=Color(1,0.9,0.84,0.04);
+			color.nursery=Color(0.18,0,1,0.91);
+			compression=0.523381;
+			density=1.27217;
+			dust.lit=0.640363;
+			dust.spread=0.302087;
+			far.density=5;
+			far.distance=5.14906e+08;
+			far.random=4.05282;
+			far.size=0.5;
+			galaxy.type=1;
+			gaps.density=1.94146;
+			gaps.stretch=0.452993;
+			gradient=1.48742;
+			milkyway.ampl=0.747317;
+			name="Spiral1";
+			near.size=2.42825;
+			noise.amplitude=0.991209;
+			noise.cutoff=0.145214;
+			nova.density=0.125793;
+			nova.size=5;
+			nursery.ampl=0.987851;
 			origin=Point(-4000,0,8000);
 			pitch=152.309;
 			radius=1;
 			radius.outer=1;
-			resolution=2;
-			scatter=4.4444;
-			tilt=41.5368;
-			twist.radius=1.2;
-			twist.rotation=2.13402;
+			rseed=0.329071;
+			sky.band=3.4493;
+			sky.stars=20;
+			twist.radius=2.79014;
+			twist.rotation=1.36919;
 			variability=4;
-			noise.expr=noise(GRADIENT|NLOD|SQR,2,7,1,0.2,2,1,1,0,0)+0.5*noise(GRADIENT|NABS|NLOD|SQR|UNS,13,5,-0.78,0.5,2,1,1,0,0);
-			color.expr=pow(DENSITY,3)-RADIUS+noise(GRADIENT|NABS|SCALE|SQR|UNS,0,4,0.15,0.5,2.4,0.73,1,0,-0.5);
-			color.list=Colors(
-				Color(0.00,0.12,1.00,0.00),
-				Color(0.25,0.56,0.62),
-				Color(0.96,0.67,0.57),
-				Color(0.20,0.27,0.37),
-				Color(0.52,0.42,0.42),
-				Color(0.62,0.20,0.07,0.37),
-				Color(0.97,0.80,0.70,0.52),
-				Color(1.00,0.97,0.76),
-				Color(1.00,0.97,0.82),
-				Color(1.00,1.00,1.00)
-				);
-			bands("galaxytex",ACHNL|BLEND|CLAMP|DECAL|REPLACE,64,Color(0,0,0,0),Color(0.122,0.173,0.302,0.545),Color(0.627,0.675,0.875),Color(0.2,0.275,0.373,0),
-				Color(0.522,0.424,0.427),
-				Color(0.875,0.718,0.675),
-				Color(0.973,0.804,0.702),
-				Color(0.973,0.973,0.973),
-				Color(1,1,1),
-				Color(1,1,1));
+			young.inner=0.154369;
+			dust.expr=noise(SIMPLEX|NABS|NLOD,1.098,3.465,1,0.653,2.2,1.021,2,0,-0.4627,1e-06);
+			milkyway.expr=noise(VORONOI|NABS,1.823,5,0.5,0.5,2,0.955,2,0,-1.19,1e-06);
+			nursery.expr=noise(GRADIENT|NABS|NLOD|NNORM,0.04104,4.178,1,0.5,2.2,1,4,0,0,1e-06);
+			arms.expr=noise(SIMPLEX|NABS,-0.0155,4.761,1,0.2689,2,1,2,0,0,1e-06);
 		}
 		Galaxy(5000) {
-			color.mix=0.25;
-			far.distance=2.58241e+08;
+			color.clusters=Color(0.78,0.83,0.96);
 			far.size=0.6944;
-			near.size=1.6667;
+			galaxy.type=1;
+			near.size=2;
 			nova.density=0.04166;
 			nova.size=1.25;
+			sky.band=0;
+			sky.stars=50;
 			variability=1.03473;
 			color.middle=Color(0.8,0,0);
-			noise.expr=noise(GRADIENT|NLOD,2,7,1,0.2)+0.1*noise(GRADIENT|NLOD,14,5,0.5);
-			color.expr=DENSITY;
-			color.list=Colors(
-				Color(0.27,0.00,0.00),
-				Color(0.00,0.00,1.00),
-				Color(0.00,1.00,1.00),
-				Color(1.00,0.00,0.00),
-				Color(1.00,0.47,0.00),
-				Color(1.00,1.00,0.80),
-				Color(0.97,0.97,0.97),
-				Color(1.00,1.00,1.00)
-				);
+			dust.expr=noise(GRADIENT,2,6,0.5,0.5,2);
+			milkyway.expr=noise(GRADIENT,2,5,0.5,0.5,2);
+			nursery.expr=noise(GRADIENT,2,3,0.5,0.5,2);
+			arms.expr=noise(GRADIENT,0,3,0.5,0.5,2);
 			System(1000) {
 				Star(0.3,0) {
 					color=Color(1,1,0.5);
@@ -144,7 +139,7 @@ Scene() {
 								;
 					}
 					Sky(0.00153842) {
-						color=Color(0,0.9,1,0.86);
+						color=Color(0,0.9,1,0.7);
 						day=1;
 						density=0.2;
 						haze.color=Color(1,1,1,0);

@@ -402,8 +402,8 @@ void VtxGalaxyTabs::AddStarsTab(wxWindow *panel){
 	wxBoxSizer *hline = new wxBoxSizer(wxHORIZONTAL);
 
 	NearMaxSlider=new SliderCtrl(panel,ID_NEAR_MAX_SLDR,"Near",LABEL2, VALUE2,SLIDER2);
-	NearMaxSlider->setRange(10,500);
-	NearMaxSlider->slider->SetToolTip("Near distance (ly)\nNumber of bright point stars (with Density)\nNight sky: radius of the local star field");
+	NearMaxSlider->setRange(10,3000);
+	NearMaxSlider->slider->SetToolTip("Near distance (ly): night sky\nThe visible stars are within about this distance of the eye\n(90% of them at Exposure 0; Exposure reaches farther).\nDensity sets their number for 1000 ly; smaller: fewer stars,\nonly the closer ones; larger: more, farther out along the Milky Way");
 	hline->Add(NearMaxSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	// random variation of the sizes (a spread around the Star Size Near/Far)
@@ -423,8 +423,8 @@ void VtxGalaxyTabs::AddStarsTab(wxWindow *panel){
 	hline->Add(FarDensitySlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 	SkyStarsSlider=new SliderCtrl(panel,ID_SKY_STARS_SLDR,"Density",LABEL2, VALUE2,SLIDER2);
-	SkyStarsSlider->setRange(0,20);
-	SkyStarsSlider->slider->SetToolTip("Star density: number of bright point stars\n(night sky: individually visible stars everywhere in the sky;\noutside view: bright stars of the galaxy)");
+	SkyStarsSlider->setRange(0,50);
+	SkyStarsSlider->slider->SetToolTip("Star density\nNight sky: visible stars over the whole sky, x1000 at Exposure 0\n(6: ~6000, the naked eye from Earth; 20: a dark sky photo;\nmore toward the core, fewer outside);\neach magnitude of Exposure ~3x more, farther out in the Milky Way\nOutside view: bright stars of the galaxy (up to 20)");
 	hline->Add(SkyStarsSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
 
@@ -1200,6 +1200,7 @@ void VtxGalaxyTabs::OnColorButton(wxCommandEvent& event){
 		c.set_ab(col.Alpha());
 
 		galaxy->setColor(i,c);
+		((StarTree*)galaxy->tree)->sky_invalidate(); // (the night sky's star colors)
 		TheView->set_changed_render();
 	}
 }

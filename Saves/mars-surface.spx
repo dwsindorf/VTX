@@ -5,14 +5,14 @@ Scene() {
 		theta=109.349;
 		height=30.1481 ft;
 		gndlvl=-73031.9 ft;
-		time=2.5544e+06;
+		time=4.28413e+06;
 		vstride=0.02;
 		hstride=1;
 		astride=1;
 		zoom=0.002;
 		minh=5.68182e-10;
 		minr=0.00198617;
-		heading=-3;
+		heading=-14;
 		tilt=4;
 		angle=6;
 		fov=35;
@@ -20,30 +20,49 @@ Scene() {
 		viewobj=Universe.1.Galaxy.1.System.1.Planet.1;
 	}
 	Universe {
-		Galaxy(50000) {
-			center.bias=0.875;
-			center.radius=0.5;
-			density=2;
-			far.distance=1.70103e+09;
+		Galaxy(51000) {
+			arms.ampl=1.5;
+			arms.lift=0.4127;
+			arms.waves=2;
+			arms.width=0.3;
+			center.bias=0.786183;
+			center.radius=0.2;
+			color.arms=Color(0.04,0.38,1);
+			color.clusters=Color(1,1,1);
+			color.core=Color(1,0.98,0.85);
+			color.disk=Color(1,1,1,0.39);
+			color.dust=Color(0.66,0.17,0,0.2);
+			color.nursery=Color(1,0,0);
+			compression=0.527728;
+			density=1.33332;
+			dust.lit=0.1;
+			dust.spread=0.20318;
+			far.random=2;
+			far.size=0.25;
 			galaxy.type=1;
-			gradient=0;
-			name="MilkyWay";
-			near.size=3;
-			noise.cutoff=-0.08332;
-			nova.density=0.05;
+			gaps.density=1.23808;
+			gaps.stretch=0;
+			gradient=3;
+			milkyway.ampl=0.5;
+			name="Spiral8";
+			near.size=2;
+			noise.cutoff=0.10819;
 			nova.size=1;
-			radius=1;
-			radius.outer=1;
-			resolution=4;
-			sky.band=0.5;
-			sky.stars=20;
-			twist.radius=1.2;
-			twist.rotation=2.13402;
-			variability=2.61113;
-			dust.expr=noise(GRADIENT|NABS,1,6,0.5,0.5,2,1,4,0,0,1e-06);
-			milkyway.expr=DENSITY*(1+noise(GRADIENT,0,5,0.5,0.5,2,1,4,0,0,1e-06));
+			radius=0.9;
+			radius.outer=0.9;
+			rseed=0.5725;
+			sky.band=0.05;
+			sky.stars=50;
+			twist.radius=3;
+			twist.rotation=1.39626;
+			variability=4;
+			young.inner=0.4;
+			dust.expr=noise(SIMPLEX|NABS|NLOD,0,2,1,0.685,2.2,1,2,0,-0.4,1e-06);
+			milkyway.expr=noise(GRADIENT,0,2,0.5,0.5,2,0.955,2,0,0,1e-06);
+			nursery.expr=noise(GRADIENT|NABS,3.08,2,0.5,0.5,2,1,4,0,0,1e-06);
+			arms.expr=noise(GRADIENT|NABS,2,5.87,1,0.26,2,1,2,0,0,1e-06);
 			System(1000) {
-				origin=Point(24000,0,0);
+				origin=Point(25000,0,0);
 				Star(1.5,0) {
 					color=Color(1,1,0.8);
 					diffuse=Color(1,1,1);

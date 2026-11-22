@@ -249,6 +249,7 @@ public:
     void OnEnd##NAME##Slider(wxScrollEvent& event){ \
 		OnColorSlider( NAME##Slider, ((StarTree*)object()->tree)->gv.VAR); \
 		changing=false; \
+		((StarTree*)object()->tree)->sky_invalidate(); /* night sky colors: sample again */ \
 		invalidateRender(); \
 		TheView->set_changed_render(); \
 	} \
@@ -258,11 +259,13 @@ public:
 	} \
     void On##NAME##Text (wxCommandEvent& event){ \
 		OnColorText( NAME##Slider, ((StarTree*)object()->tree)->gv.VAR); \
+		((StarTree*)object()->tree)->sky_invalidate(); /* night sky colors: sample again */ \
 		invalidateRender(); \
 		TheView->set_changed_render(); \
 	} \
     void On##NAME##Color(wxColourPickerEvent& WXUNUSED(event)){ \
 		OnColorValue(NAME##Slider, ((StarTree*)object()->tree)->gv.VAR); \
+		((StarTree*)object()->tree)->sky_invalidate(); /* night sky colors: sample again */ \
 		invalidateRender(); \
 		TheView->set_changed_render(); \
 	}
