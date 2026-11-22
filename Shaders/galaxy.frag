@@ -1,4 +1,5 @@
 #include "utils.h"
+#include "spikes.h"
 
 uniform sampler2D startex;
 uniform sampler2D skytex;  // milky way band (StarTree::compose_sky())
@@ -253,8 +254,8 @@ const float INVCOLS=1.0/COLS;
 
 #define INDX galaxyVars.z
 
-vec2 sprite(float index){
-    vec2 l_uv=gl_PointCoord.xy;
+vec2 sprite(float index, vec2 uv){
+    vec2 l_uv=uv;
     vec2 offset=vec2(INVCOLS,INVROWS);
   
    // apply random reflection
@@ -311,17 +312,23 @@ float alpha;
 	float bias =lerp(distance,7.0,9.0,-2.0,1.0);
     
     vec4 texcol;
+    // the star itself in the middle of a point enlarged for its diffraction
+    // spikes (spikes.h; 1: no rays)
+    vec2 cc=spike_core(gl_PointCoord.xy);
     if(INDX<0.0){ // night sky star: round dot with a soft edge
-        vec2 pc=gl_PointCoord.xy*2.0-1.0;
+        vec2 pc=cc*2.0-1.0;
         float r2=dot(pc,pc);
         // (a flatter center: small dots, 2-3 pixels, were mostly the dim
         // edge of the profile, faint stars all but invisible)
         texcol=vec4(exp(-2.0*r2)*(1.0-smoothstep(0.8,1.0,r2)));
     }
-    else{
-        vec2 l_uv=sprite(INDX);
+    else if(cc.x>=0.0 && cc.x<=1.0 && cc.y>=0.0 && cc.y<=1.0){
+        vec2 l_uv=sprite(INDX,cc);
         texcol=texture2D(startex,l_uv,bias);
     }
+    else
+        texcol=vec4(0.0); // (beyond the sprite: its neighbors in the atlas)
+    texcol.a=max(texcol.a,spike_rays(gl_PointCoord.xy));
        
 	vec4 color=Color;
 	alpha=texcol.a;

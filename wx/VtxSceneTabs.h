@@ -78,6 +78,10 @@ protected:
 	SliderCtrl *ShadowBlurSlider;
 	SliderCtrl *ShadowFovSlider;
 	SliderCtrl *ShadowDovSlider;
+	SliderCtrl *SpikeAmountSlider;
+	SliderCtrl *SpikeLengthSlider;
+	SliderCtrl *SpikeAngleSlider;
+	wxChoice   *spike_rays;
 
 	SliderCtrl *GridSpacingSlider;
 	SliderCtrl *ContourSpacingSlider;
@@ -114,6 +118,9 @@ public:
 		delete ShadowBlurSlider;
 		delete ShadowFovSlider;
 		delete ShadowDovSlider;
+		delete SpikeAmountSlider;
+		delete SpikeLengthSlider;
+		delete SpikeAngleSlider;
 		delete GridSpacingSlider;
 		delete ContourSpacingSlider;
 
@@ -146,6 +153,7 @@ public:
     void OnUpdateGenerateQuality(wxUpdateUIEvent& event);
 
     void OnShadowViewsSelect(wxCommandEvent& event);
+    void OnSpikeRaysSelect(wxCommandEvent& event);
 
     void OnSetLayersSelect(wxCommandEvent& event);
     void OnUpdateSetLayers(wxUpdateUIEvent& event);
@@ -411,6 +419,27 @@ public:
     DEFINE_SLIDER_VAR_EVENTS(HDRMin,Raster.hdr_min_base)
     DEFINE_SLIDER_VAR_EVENTS(ShadowFov,Raster.shadow_fov)
     DEFINE_SLIDER_VAR_EVENTS(ShadowDov,Raster.shadow_dov)
+
+// Star Spikes: scene variables (saved with the scene), drawn again
+#define DEFINE_SPIKE_SLIDER_EVENTS(NAME,VAR) \
+    void OnEnd##NAME##Slider(wxScrollEvent& event){ \
+		OnSliderValue( NAME##Slider, VAR); \
+		changing=false; \
+		TheScene->set_spikes(); \
+		TheScene->set_changed_render(); \
+	} \
+    void On##NAME##Slider(wxScrollEvent& event){ \
+		if(TheScene->motion()) changing=true; \
+		NAME##Slider->setValueFromSlider(); \
+	} \
+    void On##NAME##Text (wxCommandEvent& event){ \
+		OnSliderText( NAME##Slider, VAR); \
+		TheScene->set_spikes(); \
+		TheScene->set_changed_render(); \
+	}
+    DEFINE_SPIKE_SLIDER_EVENTS(SpikeAmount,TheScene->spike_amount)
+    DEFINE_SPIKE_SLIDER_EVENTS(SpikeLength,TheScene->spike_length)
+    DEFINE_SPIKE_SLIDER_EVENTS(SpikeAngle,TheScene->spike_angle)
 
     DEFINE_SLIDER_VAR_EVENTS(GridSpacing,TheScene->grid_spacing)
     DEFINE_SLIDER_VAR_EVENTS(ContourSpacing,TheScene->contour_spacing)

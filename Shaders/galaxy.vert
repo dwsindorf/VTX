@@ -1,4 +1,5 @@
 #include "utils.h"
+#include "spikes.h"
 attribute vec4 TextureAttributes;
 
 varying vec4 Color;
@@ -12,7 +13,7 @@ void main(void) {
 	Color=gl_Color;
 	vec4 position = gl_ModelViewProjectionMatrix * gl_Vertex;
 	distance=0.2e-4*sqrt(length(position));
-	gl_PointSize = TextureAttributes.z;
+	gl_PointSize = TextureAttributes.x<-1.5?TextureAttributes.z:spike_size(TextureAttributes.z); // (not the band quad)
 	float angle=TextureAttributes.y;
 	float cc = cos(angle);
 	float ss = sin(angle);

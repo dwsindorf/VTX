@@ -191,6 +191,38 @@ VTX remembers the views you visit, so you can return to them:
 
 **Edit > Undo** and **Edit > Redo** (and the toolbar buttons) step through the same history. **View > Clear History** clears it.
 
+# Galaxies and the night sky
+
+A galaxy is drawn in one of two ways, depending on where you are.
+
+- **From outside**, VTX ray-marches a model of the whole galaxy: its disk, bulge and bar, spiral arms, dust lanes, star nurseries and the haze of unresolved stars. The brightest stars are drawn as points on top. This is the view in the screenshots of whole galaxies, and it works from any distance, including close to the disk.
+- **From inside**, in or close to the disk, VTX switches to a night sky. It samples the same galaxy model around you once, then draws the Milky Way band, its dust and a catalog of individual stars every frame. This is the sky you see from a planet's surface, and it is much faster than the outside view.
+
+The switch happens at the rim of the disk, a little beyond the galaxy's radius, and a little above or below the disk. Scene files keep the position, so a scene saved inside a galaxy reopens inside it.
+
+[[SCREENSHOT: The same galaxy from outside (left) and as the night sky seen from a planet in its disk (right)]]
+
+## Stars in the night sky
+
+The night sky shows about as many stars as a camera would. The controls are on the Galaxy object's tabs:
+
+| Control | Effect |
+|---|---|
+| Stars tab, **Density** | The number of visible stars, x1000 over the whole sky at Exposure 0. 6 is about what the naked eye sees from Earth; 20 looks like a dark-sky photograph. More stars toward the galaxy's core, fewer near its edge. |
+| Stars tab, **Near** | The distance, in light years, that the visible stars come from: 90% of them are closer than this. Smaller values leave only the nearest stars; larger values add more distant stars along the Milky Way. |
+| Lighting tab, **Exposure** | A longer exposure, in magnitudes: each one shows about three times more stars, and stars farther away, so the Milky Way gradually resolves into stars. |
+| Lighting tab, **Bright** | The brightness of the Milky Way band and the glow of the core, seen from a planet or a system. At 0 the band is dim; at 1 it is as bright as from outside the galaxy. |
+
+The faintest stars, at the limit of the exposure, are barely visible; brighter stars are larger and more opaque. A few hundred individual stars in view is typical at Exposure 0.
+
+> **Tip:** A system just outside the night-sky region (near the galaxy's rim) gets the outside view as its sky, which is slower and doesn't use these settings. Move the system slightly inward, or make the galaxy a little larger, to get the night sky.
+
+## Star spikes
+
+Telescope images show bright stars with thin rays, caused by diffraction in the telescope. The **Star Spikes** group on the Scene object's **Render** tab adds this effect to the stars of galaxies, both in the night sky and in outside views. **Amount** sets the strength (0 turns it off), **Length** how far the rays of the brightest stars reach, **Rays** the number of rays (4, 6 or 8), and **Angle** their rotation. Brighter, larger stars get longer rays; faint stars get none. The settings are saved with the scene.
+
+[[SCREENSHOT: Galaxies with Star Spikes at Amount 0.5, 8 rays]]
+
 # Detail, quality and speed
 
 VTX keeps refining what you see until the scene is as detailed as the current settings allow. A scene often sharpens over a second or two after you stop moving.
@@ -312,6 +344,8 @@ Every star you travel to gets a generated planetary system. You can also generat
 
 If you don't like a result, generate again. Each generation is different.
 
+Galaxies are generated from the saved galaxies in the *Objects\Galaxy* folder. **Replace with.. > Generate** picks one of the type you choose (barred, flocculent and peculiar galaxies use the spirals when there's none of their own type; other types without a saved example start from a built-in preset), then varies its shape, colors and patterns a little, so the result looks like your best galaxies rather than a random mix of settings. Save a galaxy you like with **Save..** and it becomes one of the examples new galaxies are made from. A replaced galaxy keeps the nebulae and star systems of the old one, its size and orientation, and your view.
+
 [[SCREENSHOT: Adding a cloud layer to a planet: Add > Clouds > VOL > Generate. The same menu offers <Random> and saved clouds such as Stormy]]
 
 ## Reusing generated textures
@@ -405,3 +439,5 @@ The **Movie Editor** toolbar button opens the Movie Editor, which has the same c
 **Settings seem wrong after experimenting.** Press **0** in F1 mode to restore the display defaults, and **1** to restore the detail (adapt) defaults. Saved preferences are kept in *Resources\UI\prefs.spx*.
 
 **The scene looks wrong after many edits.** Press **R** to rebuild it.
+
+**The sky from a planet is slow, or Density and Exposure don't change its stars.** The planet's system is probably just outside the galaxy's night-sky region, so its sky is the outside view of the galaxy. Move the system slightly toward the galaxy's center, or make the galaxy a little larger (see Galaxies and the night sky).

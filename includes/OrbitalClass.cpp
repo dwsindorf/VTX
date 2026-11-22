@@ -2914,6 +2914,16 @@ void Galaxy::setStarTexture(int id,char *name){
 //-------------------------------------------------------------
 
 //-------------------------------------------------------------
+// galaxy point stars: Render tab Star Spikes (Shaders/spikes.h)
+//-------------------------------------------------------------
+static void set_spike_vars(GLSLVarMgr &vars)
+{
+	vars.newFloatVec("spike_p",(float)clamp(TheScene->spike_amount,0.0,1.0),
+		(float)std::max(TheScene->spike_length,1.0),(float)TheScene->spike_rays,
+		(float)(RPD*TheScene->spike_angle));
+}
+
+//-------------------------------------------------------------
 // Galaxy::setProgram() set shader program
 // - When rendering to FBO GL_POINT_SPRITE_COORD_ORIGIN needs to
 //   be set to GL_LOWER_LEFT (otherwise rendering is done on the cpu
@@ -2964,6 +2974,7 @@ bool Galaxy::setProgram(){
 	}
 	GLSLVarMgr vars;
 	vars.newIntVar("startex",0);
+	set_spike_vars(vars);
 	stars->set_sky_vars(vars); // milky way ray march (inside view)
 	if(sky_noise_nodes.size){
 		// noise uniforms (TNnoise::setProgram evaluates the node: normal scope)
@@ -3173,6 +3184,7 @@ bool Galaxy::setVolumeProgram(bool stars_pass){
 	GLSLVarMgr vars;
 	stars->gv.seed=fmod(rseed*17.31,97.0); // variations between galaxies
 	stars->set_volume_vars(vars);
+	set_spike_vars(vars);
 	if(stars_pass)
 		stars->set_vol_stars_vars(vars);
 	vars.setProgram(program);

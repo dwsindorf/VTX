@@ -16,6 +16,7 @@ uniform float gv_scol;  // color mix (color.mix, as in the night sky): 0.7+ full
 varying vec4 SColor;
 
 #include "galaxy_model.h"
+#include "spikes.h"
 
 void main(void) {
 	T=int(gv_type.x+0.5);
@@ -79,11 +80,12 @@ void main(void) {
 	float near=clamp(1.6/max(len,0.05),0.3,2.5);
 	base*=kind>0.5?near:sqrt(near);
 	float sz=base*(0.8+0.6*sqrt(min(b,2.0)))*(1.0+0.6*gv_stars.w*(tint-0.5));
-	gl_PointSize=clamp(sz,1.0,9.0);
+	gl_PointSize=spike_size(clamp(sz,1.0,9.0));
 	// brightness above 1 shows as size (above): clipping would whiten the color
 	SColor=vec4(c*att*clamp(b,0.0,1.0)*step(0.01,base),1.0); // size 0: none
 	if(kind>1.5){ // the selected star
 		gl_PointSize=clamp(3.0*max(sz,3.0),12.0,24.0);
+		Spike=vec3(1.0,0.5*gl_PointSize,0.0); // (no rays)
 		SColor=vec4(1.5,1.3,0.1,1.0);
 	}
 }

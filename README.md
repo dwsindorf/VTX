@@ -15,7 +15,8 @@ More screenshots are in the [Images](Images) directory.
 
 ## Features
 
-- **Objects:** galaxies, stars, planets, moons, rings and asteroids
+- **Objects:** galaxies, nebulae, stars, planets, moons, rings and asteroids
+- **Deep space:** ray-marched volumetric galaxies (spiral, barred, elliptical and more) with dust lanes and star nurseries, generated as variants of saved examples; a matching night sky with the Milky Way and individual stars from any planet inside a galaxy; optional diffraction spikes on bright stars
 - **Terrain:** multiple layers, craters, erosion, oceans and snow
 - **Surface detail:** 3D rocks, plants and sprites
 - **Atmosphere:** sky, haze, fog, and 2D, 3D and ray-marched volumetric clouds

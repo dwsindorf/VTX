@@ -141,6 +141,13 @@ public:
 	bool        enable_contours;
 	uint        keep_tmps;
 	uint        use_tmps;
+	// Render tab Star Spikes: diffraction spikes of bright point stars
+	// (Shaders/spikes.h; saved with the scene)
+	double      spike_amount;  // 0: none
+	double      spike_length;  // x the star's size
+	double      spike_rays;    // 4, 6 or 8
+	double      spike_angle;   // degrees
+	void        set_spikes();  // (the scene's variables, for saving)
 	double      surface_approach; // part of the distance to a marked point that
 	                              // the Surface button moves (0.1-0.99, pref)
 	bool        enable_grid;

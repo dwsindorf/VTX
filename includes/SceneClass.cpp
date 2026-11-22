@@ -258,6 +258,10 @@ Scene::Scene(Model *m)
 	status=0;
 	vmode=VLOG;
 	rseed=0;
+	spike_amount=0;
+	spike_length=4;
+	spike_rays=4;
+	spike_angle=0;
 	viewobj=selobj=localobj=groupobj=focusobj=rootobj=0;
 	keep_tmps=ONLY_2D;
 	use_tmps=ONLY_2D;
@@ -584,6 +588,21 @@ void Scene::adjust_grid() {
 void Scene::eval_exprs(){
 	exprs.eval();
 	VGET("rseed",rseed,0);
+	VGET("spikes.amount",spike_amount,0);
+	VGET("spikes.length",spike_length,4);
+	VGET("spikes.rays",spike_rays,4);
+	VGET("spikes.angle",spike_angle,0);
+}
+
+//-------------------------------------------------------------
+// Scene::set_spikes() Star Spikes settings as scene variables (saved
+// with the scene when not the defaults)
+//-------------------------------------------------------------
+void Scene::set_spikes(){
+	VSET("spikes.amount",spike_amount,0);
+	VSET("spikes.length",spike_length,4);
+	VSET("spikes.rays",spike_rays,4);
+	VSET("spikes.angle",spike_angle,0);
 }
 
 //-------------------------------------------------------------

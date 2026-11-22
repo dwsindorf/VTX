@@ -63,6 +63,13 @@ enum {
     ID_SHADOW_FOV_TEXT,
     ID_SHADOW_DOV_SLDR,
     ID_SHADOW_DOV_TEXT,
+    ID_SPIKE_AMOUNT_SLDR,
+    ID_SPIKE_AMOUNT_TEXT,
+    ID_SPIKE_LENGTH_SLDR,
+    ID_SPIKE_LENGTH_TEXT,
+    ID_SPIKE_ANGLE_SLDR,
+    ID_SPIKE_ANGLE_TEXT,
+    ID_SPIKE_RAYS,
     ID_SHOW_WATER,
     ID_SHOW_GRID,
     ID_GRID_SPACING_SLDR,
@@ -187,6 +194,10 @@ EVT_TEXT_ENTER(ID_NORMAL_TEXT,VtxSceneTabs::OnNormalAmpText)
 SET_SLIDER_EVENTS(HDRMIN,VtxSceneTabs,HDRMin)
 SET_SLIDER_EVENTS(HDRMAX,VtxSceneTabs,HDRMax)
 SET_SLIDER_EVENTS(SHADOW_BLUR,VtxSceneTabs,ShadowBlur)
+SET_SLIDER_EVENTS(SPIKE_AMOUNT,VtxSceneTabs,SpikeAmount)
+SET_SLIDER_EVENTS(SPIKE_LENGTH,VtxSceneTabs,SpikeLength)
+SET_SLIDER_EVENTS(SPIKE_ANGLE,VtxSceneTabs,SpikeAngle)
+EVT_CHOICE(ID_SPIKE_RAYS,VtxSceneTabs::OnSpikeRaysSelect)
 
 EVT_MENU_RANGE(TABS_ADD,TABS_ADD+TABS_MAX_IDS,VtxSceneTabs::OnAddItem)
 EVT_MENU(OBJ_DELETE,VtxSceneTabs::OnDelete)
@@ -447,6 +458,36 @@ void VtxSceneTabs::AddRenderTab(wxWindow *panel){
 
 	shadow_controls->Add(hline,0,wxALIGN_LEFT|wxALL,0);
 	boxSizer->Add(shadow_controls, 0, wxALIGN_LEFT|wxALL,0);
+
+	// diffraction spikes of bright point stars (galaxies: Shaders/spikes.h)
+	wxStaticBoxSizer* spike_controls = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Star Spikes"));
+
+	hline = new wxBoxSizer(wxHORIZONTAL);
+	SpikeAmountSlider=new SliderCtrl(panel,ID_SPIKE_AMOUNT_SLDR,"Amount",LABEL2,VALUE2,SLIDER2);
+	SpikeAmountSlider->setRange(0.0,1.0);
+	SpikeAmountSlider->slider->SetToolTip("Diffraction spikes of the bright stars (0: none)\nan artistic effect, as in telescope images:\nthe brighter (bigger) a star the longer its rays");
+	hline->Add(SpikeAmountSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	SpikeLengthSlider=new SliderCtrl(panel,ID_SPIKE_LENGTH_SLDR,"Length",LABEL2,VALUE2,SLIDER2);
+	SpikeLengthSlider->setRange(1.0,10.0);
+	SpikeLengthSlider->slider->SetToolTip("Length of the rays of the brightest stars\n(x the size of the star)");
+	hline->Add(SpikeLengthSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	spike_controls->Add(hline,0,wxALIGN_LEFT|wxALL,0);
+
+	hline = new wxBoxSizer(wxHORIZONTAL);
+	lbl=new wxStaticText(panel,-1,"Rays",wxDefaultPosition,wxSize(-1,-1));
+	hline->Add(lbl, LABEL2, wxALIGN_LEFT|wxTop|wxLEFT,0);
+	hline->AddSpacer(50);
+	wxString rays[]={"4","6","8"};
+	spike_rays=new wxChoice(panel, ID_SPIKE_RAYS, wxDefaultPosition,wxSize(50,-1),3, rays);
+	spike_rays->SetSelection(0);
+	spike_rays->SetToolTip("Number of rays (8: the diagonal ones fainter)");
+	hline->Add(spike_rays,0,wxALIGN_LEFT|wxALL,0);
+	SpikeAngleSlider=new SliderCtrl(panel,ID_SPIKE_ANGLE_SLDR,"Angle",LABEL2,VALUE2,SLIDER2);
+	SpikeAngleSlider->setRange(0.0,90.0);
+	SpikeAngleSlider->slider->SetToolTip("Rotation of the rays on the screen (degrees)");
+	hline->Add(SpikeAngleSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	spike_controls->Add(hline,0,wxALIGN_LEFT|wxALL,0);
+	boxSizer->Add(spike_controls, 0, wxALIGN_LEFT|wxALL,0);
 
 }
 
@@ -821,6 +862,13 @@ void VtxSceneTabs::OnUpdateGenerateQuality(wxUpdateUIEvent& event){
 		generate_quality->SetSelection(mode);
 }
 
+void VtxSceneTabs::OnSpikeRaysSelect(wxCommandEvent& event){
+	static const int nr[3]={4,6,8};
+	TheScene->spike_rays=nr[clamp(event.GetSelection(),0,2)];
+	TheScene->set_spikes();
+	TheScene->set_changed_render();
+}
+
 void VtxSceneTabs::OnShadowViewsSelect(wxCommandEvent& event){
 	Raster.shadow_views=event.GetSelection()+1;	
 	Raster.init_shadows();
@@ -911,6 +959,10 @@ void VtxSceneTabs::updateControls(){
 	updateSlider(ShadowBlurSlider,Raster.shadow_blur);
 	updateSlider(ShadowFovSlider,Raster.shadow_fov);
 	updateSlider(ShadowDovSlider,Raster.shadow_dov);
+	updateSlider(SpikeAmountSlider,TheScene->spike_amount);
+	updateSlider(SpikeLengthSlider,TheScene->spike_length);
+	updateSlider(SpikeAngleSlider,TheScene->spike_angle);
+	spike_rays->SetSelection(TheScene->spike_rays>=8?2:(TheScene->spike_rays>=6?1:0));
 	
 	tempmode->SetSelection(TheScene->tempmode());
 }

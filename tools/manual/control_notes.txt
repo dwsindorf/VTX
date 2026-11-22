@@ -22,3 +22,9 @@ Planet / Object / Orbit / Tilt: Inclination of the orbit in degrees.
 Planet / Object / Object / TidalLock: Make the year (orbit) as long as the day and reset the rotation phase, so one side always faces the star.
 Scene / Adapt / Procedural Generation / Reuse: Which saved generated images new worlds reuse (see Generating new worlds).
 Scene / Adapt / Procedural Generation / Keep: Which generated images are kept in the Bitmaps folder.
+Scene / Render / Star Spikes / Amount: Strength of the diffraction rays of bright galaxy stars; 0 turns them off (see Star spikes).
+Scene / Render / Star Spikes / Length: Length of the rays of the brightest stars, as a multiple of the star's size; fainter stars get shorter rays.
+Galaxy / Stars / Stars / Density: Night sky: visible stars over the whole sky, x1000 at Exposure 0 (6: the naked eye from Earth). Outside view: number of bright stars.
+Galaxy / Stars / Stars / Near: Night sky: distance in light years that the visible stars come from (90% are closer). Smaller: fewer, nearer stars.
+Galaxy / Lighting / Exposure (magnitudes beyond naked eye) / Exposure: Longer exposures show about three times more stars per magnitude and brighten the galaxy.
+Galaxy / Lighting / Exposure (magnitudes beyond naked eye) / Bright: Night sky: brightness of the Milky Way band and the core's glow, seen from a planet or system (0: dim, 1: as from outside). Outside view: the haze of young stars.
