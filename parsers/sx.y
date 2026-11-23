@@ -115,7 +115,7 @@ void set_orbital(Orbital *orb){
 %token YY_COLOR YY_DENSITY YY_POINT YY_NOISE YY_VIEW  YY_VEXPR YY_SURFACE
 %token YY_TERRAIN YY_IMAGE YY_BANDS
 %token YY_LAYER YY_WATER YY_CRATERS YY_MAP YY_TEXTURE YY_FRACTAL YY_FOG YY_SPRITE
-%token YY_ERODE YY_HARDNESS YY_GLOSS YY_SNOW YY_ROCKS YY_ROCKS3D YY_COLORS YY_BASE YY_CLOUDS
+%token YY_ERODE YY_GULLIES YY_HARDNESS YY_GLOSS YY_SNOW YY_ROCKS YY_ROCKS3D YY_COLORS YY_BASE YY_CLOUDS
 %token YY_PLANT YY_BRANCH YY_LEAF YY_STEM
 %token YY_OCEAN YY_LIQUID YY_SOLID
 %token OR AND EQ NE GE LE
@@ -127,7 +127,7 @@ void set_orbital(Orbital *orb){
 %type <d> value positive negative
 %type <n> expr water_expr craters_expr color_expr density_expr layer_expr fog_expr
 %type <n> ocean_expr liquid_expr solid_expr
-%type <n> erosion_expr hardness_expr gloss_expr snow_expr rocks_expr rocks3d_expr clouds_expr base_expr
+%type <n> erosion_expr gullies_expr hardness_expr gloss_expr snow_expr rocks_expr rocks3d_expr clouds_expr base_expr
 %type <n> group_expr map_expr const_expr string_expr var var_def fractal_expr
 %type <n> noise_expr global_expr point_expr arg_list subr_expr texture_expr sprite_expr ltype_expr
 %type <n> plant_expr branch_expr leaf_expr
@@ -565,6 +565,7 @@ expr
     | layer_inode           { $$=$1;}
     | ocean_expr            { $$=$1;}
     | erosion_expr          { $$=$1;}
+    | gullies_expr          { $$=$1;}
     | hardness_expr         { $$=$1;}
     | gloss_expr            { $$=$1;}
     | base_expr             { $$=$1;}
@@ -708,6 +709,16 @@ rocks_expr
     						{ $$=new TNerode(0,$3,$5);APOP;}
     | YY_ERODE '(' ntype ',' arg_list ')' expr
     						{ $$=new TNerode($3,$5,$7);APOP;}
+
+ gullies_expr
+    : YY_GULLIES '(' arg_list ')'
+    						{ $$=new TNgullies(0,$3,0);APOP;}
+    | YY_GULLIES '(' ntype ',' arg_list ')'
+    						{ $$=new TNgullies($3,$5,0);APOP;}
+    | YY_GULLIES '(' arg_list ')' expr
+    						{ $$=new TNgullies(0,$3,$5);APOP;}
+    | YY_GULLIES '(' ntype ',' arg_list ')' expr
+    						{ $$=new TNgullies($3,$5,$7);APOP;}
 
  map_expr
     : YY_MAP '(' arg_list ')' expr

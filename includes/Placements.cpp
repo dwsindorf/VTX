@@ -12,7 +12,10 @@
 #include <chrono>
 
 // ---- placement cost per frame (placement_timing(), call it after a frame) ----
-//#define DEBUG_PLACEMENT_TIMING
+#define DEBUG_PLACEMENT_TIMING // TEMP crater lod
+long long pt_csets=0,pt_cnear=0; // TEMP crater lod
+static void pt_atexit(); // TEMP crater lod
+static int pt_reg=atexit(pt_atexit); // TEMP crater lod
 #ifdef DEBUG_PLACEMENT_TIMING
 static double pt_eval_ms=0, pt_reset_ms=0;
 static long long pt_eval_calls=0, pt_lookups=0, pt_nlookups=0, pt_chain=0, pt_made=0, pt_walked=0;
@@ -42,6 +45,11 @@ void placement_timing()
 	pt_eval_calls=pt_lookups=pt_nlookups=pt_chain=pt_made=pt_walked=0;
 	pt_resets=pt_walks=0;
 #endif
+}
+static void pt_atexit(){ // TEMP crater lod
+	printf("TEMP clock %.2f s crater set_terrain %lld K near %lld K\n",(double)clock()/CLOCKS_PER_SEC,pt_csets/1000,pt_cnear/1000);
+	placement_timing();
+	fflush(stdout);
 }
 
 #ifdef _DEBUG

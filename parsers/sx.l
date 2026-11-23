@@ -124,6 +124,7 @@ static LongSym keytbl[]={
 	
 	{"fractal",     YY_FRACTAL},
 	{"erode",      	YY_ERODE},
+	{"gullies",    	YY_GULLIES},
 	{"hardness",    YY_HARDNESS},
 	{"gloss",       YY_GLOSS},
 	{"base",        YY_BASE},

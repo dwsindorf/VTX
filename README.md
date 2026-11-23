@@ -9,7 +9,7 @@ VTX generates a universe of galaxies, star systems, planets and moons, then lets
 | | |
 |:---:|:---:|
 | ![A ringed planet rising over a moon's surface](Images/ringed-planet-rise.jpg) | ![A shoreline with rocks and plants](Images/rocky-shoreline.jpg) |
-| ![Spiral galaxy](Images/spiral.jpg) | ![Pine forest with rocks](Images/pines-rocks.jpg) |
+| ![Spiral galaxy](Images/Galaxies/Spiral6.jpg) | ![Pine forest with rocks](Images/pines-rocks.jpg) |
 
 More screenshots are in the [Images](Images) directory.
 
@@ -37,7 +37,7 @@ VTX is written in C++ using OpenGL and GLSL for graphics and wxWidgets for the U
 
 **Windows:** download the latest release from the [Releases page](https://github.com/dwsindorf/VTX/releases):
 
-- **VTX-win64-*version*-setup.exe** installs VTX for the current user (no administrator rights needed) and adds it to the Start menu.
+- **VTX-win64-*version*-setup.exe** installs VTX for the current user (no administrator rights needed) into *%LOCALAPPDATA%\Programs\VTX*, adds it to the Start menu, and puts the two manuals (PDFs) on the desktop. **VTX Folder** in the Start menu opens the install folder. Running a newer setup upgrades VTX in place; it replaces the example scenes, keeping a copy of any you changed in *Saves\Previous*.
 - **VTX-win64-*version*.zip** is the same program without an installer. Unzip it into a folder you can write to (not *C:\Program Files*) and run **VTX.bat**.
 
 **Linux:** run the Linux build from a clone of this repository:
@@ -53,6 +53,16 @@ The [User Manual](Docs/VTX-User-Manual.odt) explains how to use VTX, and the [Th
 You should see the startup window:
 
 ![VTX startup window](Resources/Screenshots/VTX-Startup-window.jpg)
+
+### Open an example scene
+
+The quickest way to see what VTX can do is to open one of the example scenes in the *Saves* folder:
+
+1. Choose **File > Open** (or the **Open** toolbar button).
+2. Pick a scene, for example **alpine.spx** (mountains and a lake), **earth-surface.spx**, **saturn.spx** or **SolSystem.spx**, and press **Open**. VTX builds the scene, which can take a few seconds.
+3. Move around with the mouse and keyboard (the **Key Help** toolbar button lists the keys), or open the **Properties** dialog (**Tab**) to change the scene.
+
+To keep your changes, use **File > Save** and give the scene a new name, so that a later upgrade doesn't replace it. VTX reopens your last session the next time it starts.
 
 ### Visit a new star system
 

@@ -16,7 +16,11 @@ enum {
 	ID_ADD_CRATERS,
 	ID_ADD_FRACTAL,
     ID_ADD_ERODE,
+    ID_ADD_GULLIES,
 };
+
+// inserted by Add > Gullies, in front of the expression to carve
+#define GULLIES_PROTOTYPE "gullies(10,4,0.03,1.5,1,1,2,0.5,1)"
 
 //************************************************************
 // Class VtxExprEdit
@@ -32,6 +36,7 @@ EVT_MENU(ID_ADD_NOISE,VtxExprEdit::OnAddItem)
 EVT_MENU(ID_ADD_CRATERS,VtxExprEdit::OnAddItem)
 EVT_MENU(ID_ADD_FRACTAL,VtxExprEdit::OnAddItem)
 EVT_MENU(ID_ADD_ERODE,VtxExprEdit::OnAddItem)
+EVT_MENU(ID_ADD_GULLIES,VtxExprEdit::OnAddItem)
 
 
 END_EVENT_TABLE()
@@ -169,6 +174,7 @@ void VtxExprEdit::exprToSymbols(){
 	int fractal=1;
 	int craters=1;
     int erodes=1;
+    int gullies=1;
 
 
 	symbols.clear();
@@ -193,6 +199,9 @@ void VtxExprEdit::exprToSymbols(){
 			break;
         case ID_ERODE:
             sprintf(symb,"Erode%d()",erodes++);
+            break;
+        case ID_GULLIES:
+            sprintf(symb,"Gullies%d()",gullies++);
             break;
 		}
 		if(symb[0]){
@@ -313,6 +322,9 @@ wxString VtxExprEdit::getShaderString(){
         sprintf(tmp1,"Erode%d()",i+1);
         sprintf(tmp2,"0");
         str.Replace(wxString(tmp1),wxString(tmp2),true);
+        // gullies: CPU only, the expression after it passes through
+        sprintf(tmp1,"Gullies%d()",i+1);
+        str.Replace(wxString(tmp1),wxString(""),true);
 	}
 	return str.Trim();
 }
@@ -387,6 +399,7 @@ void VtxExprEdit::OnRightMouse(wxMouseEvent& event){
 		submenu->Append(ID_ADD_FRACTAL,wxT("Fractal"));
 		submenu->Append(ID_ADD_CRATERS,wxT("Craters"));
         submenu->Append(ID_ADD_ERODE,wxT("Erode"));
+        submenu->Append(ID_ADD_GULLIES,wxT("Gullies"));
 		menu.AppendSubMenu(submenu, "Add ..");
 	}
 	PopupMenu(&menu);
@@ -482,6 +495,9 @@ void VtxExprEdit::OnAddItem(wxCommandEvent& event){
 		break;
     case ID_ADD_ERODE:
         str=getPrototype(TN_ERODE);
+        break;
+    case ID_ADD_GULLIES:
+        str=GULLIES_PROTOTYPE;
         break;
 	}
 	wxString expr=GetValue();

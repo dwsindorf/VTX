@@ -445,3 +445,221 @@ void TNerode::eval()
 void TNerode::buildImage(){
     eval();
 }
+
+//************************************************************
+// TNgullies class
+//   gullies(start,levels,depth,density,twist,atten,delf,bias,shape)expr
+//   (panel names; the code below uses scale,orders,slope,branch,lac)
+//
+// Erosion filter: carves branching gullies into the height expr, running
+// downhill and merging like a drainage network, without a simulation:
+// each point is evaluated on its own, so it works with VTX's on-demand
+// level of detail. Missing arguments take their defaults.
+//
+// Method (after the pointwise "eroded terrain noise" technique): the
+// slope of expr comes from finite differences. Each octave is a set of
+// jittered cells; every cell contributes stripes that run downhill (a
+// cosine across the slope), blended by distance to the cell. The
+// stripes' own slope feeds the next, finer octave, so small gullies run
+// down the walls of larger ones (branching). Flat ground gets none. The
+// cells are 3D, so there are no seams on a sphere.
+//
+//   start      gully size: 2^start cells across the planet (as a noise
+//              start)                                          default 10
+//   levels     number of octaves, faded with the level of detail      4
+//   depth      maximum depth of the gullies (units of expr)        0.03
+//   density    gullies per cell on steep ground (fewer on gentle
+//              slopes, none on flat ground)                         1.5
+//   twist      how much finer gullies follow the coarser ones         1
+//   atten      depth falloff: each octave delf^-atten as deep         1
+//   delf       frequency ratio between octaves                        2
+//   bias       slope bias: half depth where the ground rises bias
+//              gully depths across a cell (0: off)                    0
+//   shape      cut profile exponent (>1 rounded ridges, <1 sharp)     1
+//
+// Terrain heights only (CPU); expr passes through in shader passes.
+//************************************************************
+TNgullies::TNgullies(int t, TNode *l, TNode *r) : TNfunc(l,r)
+{
+	options=t;
+	if(t & DISABLE)
+		setEnabled(false);
+}
+
+void TNgullies::save(FILE *f)
+{
+	char buff[512];
+	buff[0]=0;
+	propertyString(buff);
+	fprintf(f,"%s",buff);
+	if(right)
+		right->save(f);
+}
+
+void TNgullies::propertyString(char *s)
+{
+	sprintf(s+strlen(s),"%s(",typeName());
+	if(options & DISABLE)
+		strcat(s,"DISABLE,");
+	TNarg *arg=(TNarg*)left;
+	while(arg){
+		arg->valueString(s);
+		arg=arg->next();
+		if(arg)
+			strcat(s,",");
+	}
+	strcat(s,")");
+}
+
+void TNgullies::applyExpr()
+{
+	if(expr){
+		options=((TNgullies*)expr)->options;
+		setEnabled(!(options&DISABLE));
+		DFREE(left);
+		left=expr->left;
+		left->setParent(this);
+		expr=0;
+	}
+	if(right)
+		right->applyExpr();
+}
+
+// 3 random offsets in -0.5..0.5 for an integer cell
+static void gully_jitter(int i, int j, int k, double *r)
+{
+	unsigned int h=(unsigned int)i*73856093u^(unsigned int)j*19349663u^(unsigned int)k*83492791u;
+	for(int c=0;c<3;c++){
+		h^=h>>13; h*=0x5bd1e995u; h^=h>>15;
+		r[c]=(h&0xffff)/65535.0-0.5;
+		h+=0x9e3779b9u;
+	}
+}
+
+// one octave at cell coordinate q: the stripe value (-1..1, -1 in a
+// gully) and its derivative (cell units), for the across-slope vector dir
+static double gully_octave(Point q, Point dir, Point &deriv)
+{
+	int ci=(int)floor(q.x+0.5), cj=(int)floor(q.y+0.5), ck=(int)floor(q.z+0.5);
+	double v=0, wt=0;
+	Point dv(0,0,0);
+	double r[3];
+	for(int i=-1;i<=1;i++)
+		for(int j=-1;j<=1;j++)
+			for(int k=-1;k<=1;k++){
+				gully_jitter(ci+i,cj+j,ck+k,r);
+				Point pp(q.x-(ci+i+0.5*r[0]),q.y-(cj+j+0.5*r[1]),q.z-(ck+k+0.5*r[2]));
+				double w=exp(-2.0*pp.dot(pp));
+				double m=2*PI*pp.dot(dir);
+				v+=w*cos(m);
+				dv=dv-dir*(w*sin(m));
+				wt+=w;
+			}
+	if(wt<=0){
+		deriv=Point(0,0,0);
+		return 1;
+	}
+	deriv=dv/wt;
+	return v/wt;
+}
+
+void TNgullies::eval()
+{
+	if(!right)
+		return;
+	if(!isEnabled() || CurrentScope->rpass() || CurrentScope->shader()
+			|| CurrentScope->texture() || images.building()){
+		right->eval();
+		return;
+	}
+	double a[9]={10,4,0.03,1.5,1,1,2,0,1};  // defaults
+	getargs(left,a,9);
+	double scale=a[0], orders=a[1], depth=a[2], slope=a[3], branch=a[4],
+		   atten=a[5], lac=a[6], bias=a[7], shape=a[8];
+	if(lac<1.01) lac=1.01;
+	// amplitude of each octave relative to the one before (as TNnoise H)
+	double gain=pow(lac,-atten);
+
+	Point4D p4=TheNoise.get_point();
+	Point p(p4.x,p4.y,p4.z);
+	double F0=pow(2.0,scale);
+
+	// tangent frame on the noise sphere (center 0.5,0.5,0.5)
+	Point nrm=p-Point(0.5,0.5,0.5);
+	if(nrm.length()<=0)
+		nrm=Point(0,0,1);
+	nrm=nrm.normalize();
+	Point up=fabs(nrm.z)<0.9?Point(0,0,1):Point(1,0,0);
+	Point t1=up.cross(nrm).normalize();
+	Point t2=nrm.cross(t1);
+
+	// slope of expr: forward differences half a gully cell apart
+	double h=0.5/F0;
+	double z[2];
+	Point tv[2]={t1,t2};
+	for(int i=0;i<2;i++){
+		Point q=p+tv[i]*h;
+		Point4D q4(q.x,q.y,q.z,p4.w);
+		TheNoise.push(q4);
+		SPUSH;
+		right->eval();
+		z[i]=S0.pvalid()?S0.p.z:S0.s;
+		SPOP;
+		TheNoise.pop();
+	}
+	right->eval();   // last, so S0 and Td are those of the point itself
+	double base=S0.pvalid()?S0.p.z:S0.s;
+	if(depth<=0 || orders<=0)
+		return;
+
+	// slope in cell units: the rise across a cell, in units of depth
+	Point g=(t1*(z[0]-base)+t2*(z[1]-base))/h;
+	g=g/(F0*depth);
+
+	// octaves allowed by the level of detail (as TNnoise: frequency
+	// 2^k up to Td.level/2+4), the last one faded in
+	double kmax=Td.level>0?Td.level*0.5+4:1e6;
+	double lstep=log(lac)/log(2.0);
+	double kslope=slope>1?log(slope)/log(2.0):0;
+
+	double sum=0, atot=0, amp=1, f=1;
+	Point hd(0,0,0);
+	for(int i=0;i<(int)ceil(orders);i++){
+		double k=scale+i*lstep+kslope;
+		double fade=clamp(kmax-k,0,1)*clamp(orders-i,0,1);
+		if(fade<=0)
+			break;
+		// across the slope, m/(1+m) x slope gullies per cell: none on
+		// flat ground, up to slope on steep ground (so steep terrain
+		// doesn't make them finer than the cells)
+		Point sv=g+hd*branch;
+		double m=sv.length();
+		Point dir=sv.cross(nrm)*(slope/(1+m));
+		Point d;
+		double v=gully_octave(p*(F0*f),dir,d);
+		sum+=fade*amp*v;
+		atot+=fade*amp;
+		hd=hd+d*(fade*amp*f);
+		amp*=gain;
+		f*=lac;
+	}
+	if(atot<=0)
+		return;
+	// 1 on ridges and flat ground, -1 in the gullies: cut 0..depth
+	double c=clamp(0.5*(1-sum/atot),0,1);
+	// shape: >1 narrow gullies between rounded ridges, <1 wide gullies
+	// meeting at sharp crests
+	if(shape>0 && shape!=1)
+		c=pow(c,shape);
+	double cut=depth*c;
+	// slope bias: half depth where the base slope is bias (rise across a
+	// cell in gully depths), fading to none on flat ground
+	if(bias>0){
+		double m2=g.dot(g);
+		cut*=m2/(m2+bias*bias);
+	}
+	if(S0.pvalid())
+		S0.p.z=base-cut;
+	else
+		S0.s=base-cut;
+}

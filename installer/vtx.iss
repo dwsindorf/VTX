@@ -35,16 +35,26 @@ WizardStyle=modern
 LicenseFile={#SrcDir}\LICENSE.txt
 UninstallDisplayIcon={app}\bin\vtx.exe
 UninstallDisplayName=VTX
+AppPublisher=Dean Sindorf
+AppPublisherURL=https://github.com/dwsindorf/VTX
+; an upgrade goes into the same folder as the last install
+UsePreviousAppDir=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "desktopdocs"; Description: "Put the User Manual and Theory of Operation (PDFs) on the desktop"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 ; everything except files the user may have changed since the last install
 Source: "{#SrcDir}\*"; DestDir: "{app}"; Excludes: "\Saves\*,\Resources\UI\prefs.spx"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
-; sample scenes and prefs: install once, never overwrite the user's edits on upgrade
-Source: "{#SrcDir}\Saves\*"; DestDir: "{app}\Saves"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
+; sample scenes: always replaced, so an upgrade gets the new examples. A
+; shipped scene that is already there is first copied to Saves\Previous\
+; (BackupSave), in case the user changed it; scenes saved under other names
+; are never touched.
+Source: "{#SrcDir}\Saves\*"; DestDir: "{app}\Saves"; BeforeInstall: BackupSave; \
+    Flags: ignoreversion uninsneveruninstall recursesubdirs createallsubdirs
+; prefs: install once, never overwrite the user's settings on upgrade
 Source: "{#SrcDir}\Resources\UI\prefs.spx"; DestDir: "{app}\Resources\UI"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Dirs]
@@ -61,6 +71,9 @@ Name: "{app}\Textures\Processed"
 Name: "{autoprograms}\VTX"; Filename: "{cmd}"; Parameters: "/c ""{app}\VTX.bat"""; WorkingDir: "{app}\bin"; IconFilename: "{app}\bin\vtx.exe"; Flags: runminimized
 Name: "{autoprograms}\VTX User Manual"; Filename: "{app}\Docs\VTX-User-Manual.pdf"
 Name: "{autoprograms}\VTX Theory of Operation"; Filename: "{app}\Docs\VTX-Theory-of-Operation.pdf"
+Name: "{autoprograms}\VTX Folder"; Filename: "{app}"
+Name: "{autodesktop}\VTX User Manual"; Filename: "{app}\Docs\VTX-User-Manual.pdf"; Tasks: desktopdocs
+Name: "{autodesktop}\VTX Theory of Operation"; Filename: "{app}\Docs\VTX-Theory-of-Operation.pdf"; Tasks: desktopdocs
 Name: "{autodesktop}\VTX"; Filename: "{cmd}"; Parameters: "/c ""{app}\VTX.bat"""; WorkingDir: "{app}\bin"; IconFilename: "{app}\bin\vtx.exe"; Flags: runminimized; Tasks: desktopicon
 
 [Run]
@@ -70,3 +83,19 @@ Filename: "{app}\bin\vtx.exe"; WorkingDir: "{app}\bin"; Description: "{cm:Launch
 ; files VTX generates at runtime (user content in Saves\, Images\ etc. is kept)
 Type: files; Name: "{app}\Shaders\*.debug"
 Type: files; Name: "{app}\Saves\last.spx"
+
+[Code]
+// before a shipped scene replaces one that is already installed, keep a
+// copy of the old one in Saves\Previous\ (replacing the last upgrade's copy)
+procedure BackupSave;
+var
+  Dest, Rel, Bak: String;
+begin
+  Dest := ExpandConstant(CurrentFileName);
+  if not FileExists(Dest) then
+    exit;
+  Rel := Copy(Dest, Length(ExpandConstant('{app}\Saves\')) + 1, MaxInt);
+  Bak := ExpandConstant('{app}\Saves\Previous\') + Rel;
+  ForceDirectories(ExtractFileDir(Bak));
+  FileCopy(Dest, Bak, False);
+end;

@@ -30,7 +30,8 @@ How VTX works internally is covered in the separate VTX Theory of Operation docu
 
 VTX is distributed in two forms:
 
-- **Installer** (*VTX-win64-version-setup.exe*). Run it and follow the prompts. VTX is installed for the current user in *%LOCALAPPDATA%\Programs\VTX*, and no administrator rights are needed. The installer adds VTX to the Start menu, optionally to the desktop, and to Settings > Apps for uninstalling.
+- **Installer** (*VTX-win64-version-setup.exe*). Run it and follow the prompts. VTX is installed for the current user in *%LOCALAPPDATA%\Programs\VTX*, and no administrator rights are needed. The installer adds VTX to the Start menu (with this manual, the Theory of Operation and **VTX Folder**, which opens the install folder), puts the two manuals on the desktop, optionally adds a VTX desktop icon, and adds VTX to Settings > Apps > Installed apps for uninstalling. *%LOCALAPPDATA%* is hidden in Explorer by default; **VTX Folder** is the easy way there.
+- **Upgrading.** Run the setup of the newer version; it installs over the old one in the same folder. The example scenes in *Saves* are replaced by the new versions, and any example you had changed is first copied to *Saves\Previous*. Scenes you saved under your own names, and your preferences, are kept.
 - **Zip archive** (*VTX-win64-version.zip*). Unpack it into any folder you can write to, for example your Documents or Downloads folder.
 
 > **Important:** VTX writes into its own folders while it runs: generated shader files, saved scenes, preferences and generated textures. Don't install or unpack it under *C:\Program Files*, where ordinary users can't write.
