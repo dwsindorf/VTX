@@ -1,0 +1,72 @@
+#ifndef GULLIES_FUNCT_H_
+#define GULLIES_FUNCT_H_
+
+#include "VtxFunctMgr.h"
+#include "VtxControls.h"
+#include "Erode.h"
+
+// Function Editor page for gullies(start,levels,depth,density,branch,atten,
+// delf,bias,shape)expr (TNgullies, Erode.h)
+enum {
+    ID_GFUNCT_SCALE_SLDR,  ID_GFUNCT_SCALE_TEXT,
+    ID_GFUNCT_ORD_SLDR,    ID_GFUNCT_ORD_TEXT,
+    ID_GFUNCT_DEPTH_SLDR,  ID_GFUNCT_DEPTH_TEXT,
+    ID_GFUNCT_SLOPE_SLDR,  ID_GFUNCT_SLOPE_TEXT,
+    ID_GFUNCT_BRANCH_SLDR, ID_GFUNCT_BRANCH_TEXT,
+    ID_GFUNCT_GAIN_SLDR,   ID_GFUNCT_GAIN_TEXT,
+    ID_GFUNCT_LAC_SLDR,    ID_GFUNCT_LAC_TEXT,
+    ID_GFUNCT_BIAS_SLDR,   ID_GFUNCT_BIAS_TEXT,
+    ID_GFUNCT_SHAPE_SLDR,  ID_GFUNCT_SHAPE_TEXT,
+};
+
+class VtxGulliesFunct : public VtxFunctMgr
+{
+    DECLARE_CLASS(VtxGulliesFunct)
+
+    void AddControlsTab(wxWindow *panel);
+
+    bool m_enabled;   // the dialog's "Enabled" checkbox (DISABLE option)
+
+public:
+    ExprSliderCtrl *ScaleSlider;
+    ExprSliderCtrl *OrdersSlider;
+    ExprSliderCtrl *DepthSlider;
+    ExprSliderCtrl *SlopeSlider;
+    ExprSliderCtrl *BranchSlider;
+    ExprSliderCtrl *GainSlider;
+    ExprSliderCtrl *LacSlider;
+    ExprSliderCtrl *BiasSlider;
+    ExprSliderCtrl *ShapeSlider;
+
+    VtxGulliesFunct(wxWindow* parent, wxWindowID id,
+        const wxPoint& pos  = wxDefaultPosition,
+        const wxSize&  size = wxDefaultSize,
+        long style = 0,
+        const wxString& name = wxNotebookNameStr);
+
+    bool Create(wxWindow* parent, wxWindowID id,
+        const wxPoint& pos  = wxDefaultPosition,
+        const wxSize&  size = wxDefaultSize,
+        long style = 0,
+        const wxString& name = wxNotebookNameStr);
+
+    void setFunction(wxString f) override;
+    void getFunction() override;
+
+    bool isEnabled() override { return m_enabled;}
+    void setEnabled(bool b) override { m_enabled=b;}
+
+    DEFINE_SLIDER_EVENTS(Scale)
+    DEFINE_SLIDER_EVENTS(Orders)
+    DEFINE_SLIDER_EVENTS(Depth)
+    DEFINE_SLIDER_EVENTS(Slope)
+    DEFINE_SLIDER_EVENTS(Branch)
+    DEFINE_SLIDER_EVENTS(Gain)
+    DEFINE_SLIDER_EVENTS(Lac)
+    DEFINE_SLIDER_EVENTS(Bias)
+    DEFINE_SLIDER_EVENTS(Shape)
+
+    DECLARE_EVENT_TABLE()
+};
+
+#endif

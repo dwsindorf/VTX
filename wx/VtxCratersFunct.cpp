@@ -140,8 +140,8 @@ void VtxCratersFunct::AddCratersTab(wxWindow *panel){
 
     distro->Add(new wxStaticText(panel,-1,"Levels",wxDefaultPosition,wxSize(LABEL2,-1)), 0, wxALIGN_LEFT|wxALL, 4);
 
-	wxString orders[]={"1","2","3","4","5","6","7","8","9","10"};
-	m_orders=new wxChoice(panel, ID_ORDERS, wxDefaultPosition,wxSize(50,-1),10, orders);
+	wxString orders[]={"1","2","3","4","5","6","7","8","9","10","11","12","13","14","15"};
+	m_orders=new wxChoice(panel, ID_ORDERS, wxDefaultPosition,wxSize(50,-1),15, orders);
 	m_orders->SetSelection(0);
 
 	distro->Add(m_orders, 0, wxALIGN_LEFT|wxALL, 3);

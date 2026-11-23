@@ -12,10 +12,7 @@
 #include <chrono>
 
 // ---- placement cost per frame (placement_timing(), call it after a frame) ----
-#define DEBUG_PLACEMENT_TIMING // TEMP crater lod
-long long pt_csets=0,pt_cnear=0; // TEMP crater lod
-static void pt_atexit(); // TEMP crater lod
-static int pt_reg=atexit(pt_atexit); // TEMP crater lod
+//#define DEBUG_PLACEMENT_TIMING
 #ifdef DEBUG_PLACEMENT_TIMING
 static double pt_eval_ms=0, pt_reset_ms=0;
 static long long pt_eval_calls=0, pt_lookups=0, pt_nlookups=0, pt_chain=0, pt_made=0, pt_walked=0;
@@ -45,11 +42,6 @@ void placement_timing()
 	pt_eval_calls=pt_lookups=pt_nlookups=pt_chain=pt_made=pt_walked=0;
 	pt_resets=pt_walks=0;
 #endif
-}
-static void pt_atexit(){ // TEMP crater lod
-	printf("TEMP clock %.2f s crater set_terrain %lld K near %lld K\n",(double)clock()/CLOCKS_PER_SEC,pt_csets/1000,pt_cnear/1000);
-	placement_timing();
-	fflush(stdout);
 }
 
 #ifdef _DEBUG
@@ -698,27 +690,50 @@ void PlacementMgr::eval()
     scnt=0;
     slvl=0;
 
+#ifdef PLACEMENTS_LOD
+    // Level of detail (craters only): stop at the first scale level whose
+    // cells are smaller than half the mesh cell factor of the node being
+    // built (ptable[Td.level], the cell is PI times that). Such craters are
+    // a quarter of a mesh cell across at most, so they can't show at this
+    // level. Without this every node of an orbital view still visited
+    // every level: each tiny cell is new, so each level made the cell and
+    // its 26 neighbors as new (empty) placements - one layer of small
+    // craters added ~25M placements and ~50 s to a rebuild.
+    // Placement ids and positions don't depend on this (only cells are
+    // skipped), as TNnoise's octave limit only the level of the node being
+    // built decides what is evaluated. Not done in init passes, image
+    // builds or with NOLOD, as for TNnoise only with Adapt.lod() on.
+    double lodsize=0;
+    if(get_class()==CRATERS && lod() && Adapt.lod() && Td.level>0
+       && !CurrentScope->init_mode() && !images.building()){
+        int l=(int)Td.level;
+        lodsize=0.5*ptable[l<PLVLS?l:PLVLS-1];
+    }
+#endif
     for(lvl=0, size=maxsize; lvl<levels; size*=mult, lvl++){
         if(!valid())
             continue;
          Stats.cvisits++;
 
 #ifdef PLACEMENTS_LOD
-        if(!Td.level>0 &&CurrentScope->init_mode() && Adapt.lod()/*&&lod()*/){
-            double x=ptable[(int)Td.level];
-            double lf=size/x;
+        if(lodsize>0){
 #ifdef DEBUG_LOD
             Stats.lod_visits++;
-            if(lf>0.5){ // size is ok 
-                Stats.lod_hits++;
+#endif
+            if(size<lodsize){ // too small for this level
+#ifdef DEBUG_LOD
+                Stats.lod_fails++;
+#endif
+                if(mult>=1)   // (later levels are bigger)
+                    continue;
+                // so are the rest: end with size and lvl as after a full
+                // pass (CraterMgr::eval() takes its cmin from size)
+                for(; lvl<levels; lvl++)
+                    size*=mult;
+                break;
             }
-            else{  // size is too small exit
-            	Stats.lod_fails++;
-            	return;
-            }
-#else
-            if(lf<0.5)
-                return;
+#ifdef DEBUG_LOD
+            Stats.lod_hits++;
 #endif
         }
 #endif

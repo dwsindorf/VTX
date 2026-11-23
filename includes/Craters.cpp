@@ -268,7 +268,6 @@ bool Crater::set_terrain(PlacementMgr &pmgr)
 	double drop,rise,scale,b,h,a=0;
 	double max=1.0;
 
-	extern long long pt_csets,pt_cnear; pt_csets++; // TEMP crater lod
 	if(radius==0)
 		return false;
 
@@ -276,7 +275,6 @@ bool Crater::set_terrain(PlacementMgr &pmgr)
 	d=d/radius;
 	if(d>thresh)
 		return false;
-	pt_cnear++; // TEMP crater lod
 	CraterMgr &mgr=(CraterMgr&)pmgr;
 	
 	if(pmgr.testColor())
