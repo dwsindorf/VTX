@@ -40,6 +40,7 @@ protected:
 	wxChoice *m_scale_exp;
 	wxChoice *m_orders;
 	wxChoice *m_seed;
+	ExprSliderCtrl *SmoothSlider;   // profile rounding (arg 16, Shape tab)
 
 	// backs the shared "Enabled" checkbox in VtxFunctDialog (see
 	// isEnabled()/setEnabled() below); reflects/drives TNcraters' NodeIF
@@ -76,6 +77,7 @@ public:
 		delete RNoiseSlider;
 		delete NoiseBiasSlider;
 		delete NoiseBiasMinSlider;
+		delete SmoothSlider;
 	}
 	DEFINE_SLIDER_EVENTS(Scale)
 	DEFINE_SLIDER_EVENTS(Density)
@@ -92,6 +94,7 @@ public:
 	DEFINE_SLIDER_EVENTS(Offset)
 	DEFINE_SLIDER_EVENTS(NoiseBias)
 	DEFINE_SLIDER_EVENTS(NoiseBiasMin)
+	DEFINE_SLIDER_EVENTS(Smooth)
 
     void OnChangeEvent(wxCommandEvent& event){
     	getFunction();

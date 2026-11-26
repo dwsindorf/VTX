@@ -114,6 +114,14 @@ vec3 ssrUnpack(float v){
 	float g=floor(v/256.0);   v-=g*256.0;
 	return vec3(r,g,v)/255.0;
 }
+// Lowest pixel type a reflected ray can hit (TYPE: 1 water, 2 ice, 3+ land):
+// ice as well as land, so ice ridges (raised above the water) are mirrored.
+// The sides of a ridge are triangles from water vertices (1) up to ice ones
+// (2), so their TYPE blends 1..2 and is near 1 at the base: any pixel above
+// water (exactly 1: auximage.frag clamps it there) counts, else rays pass
+// under the base and show the sky (a pale band under the ridge). Open water
+// stays a non-hit: a ray reflected up off it stays in front of it.
+const float ssr_hit_type=1.02;
 // interleaved gradient noise: per-pixel start jitter hides stride banding
 float ssrNoise(vec2 p){
 	return fract(52.9829189*fract(dot(p,vec2(0.06711056,0.00583715))));
@@ -246,7 +254,7 @@ bool traceSky(out vec3 color, out float zhit, out float hamb){
 			lastSky=texture2DRect(FBOTex6,p).rgb;
 			sawSky=true;
 		}
-		else if(type>2.1){
+		else if(type>ssr_hit_type){
 			if(zr>zs*(1.0+SSR_EPS) && zprev<zs*(1.0+SSR_THICK)){
 				hit=true;
 				break;
@@ -263,7 +271,7 @@ bool traceSky(out vec3 color, out float zhit, out float hamb){
 		float zse=skyDepth(pe,type);
 		bool occluded=type>0.5 && zse*(1.0+SSR_THICK)<zprev;
 		if(!occluded){
-			if(type>2.1){
+			if(type>ssr_hit_type){
 				hit=true;
 				u=1.0;
 			}
@@ -300,7 +308,7 @@ bool traceSky(out vec3 color, out float zhit, out float hamb){
 		float um=0.5*(ua+ub);
 		float zs=skyDepth(ssrPix(sa+d*um,lo,hi),type);
 		float zr=1.0/max(mix(ia,ib,um),1.0e-30);
-		if(type>2.1 && zr>zs*(1.0+SSR_EPS))
+		if(type>ssr_hit_type && zr>zs*(1.0+SSR_EPS))
 			ub=um;
 		else
 			ua=um;
@@ -377,7 +385,7 @@ vec3 traceReflection(float zw0, out float zhit, out float hamb){
 			lastSky=texture2DRect(FBOTex1,p).rgb;
 			sawSky=true;
 		}
-		else if(type>2.1){    // land (water/ice is never a hit: grazing rays skim it)
+		else if(type>ssr_hit_type){    // land or ice (see ssr_hit_type)
 			// hit if the ray crosses the surface during this step: behind it
 			// now, in front of it at the previous step. A ray already farther
 			// than the surface is passing behind it (e.g. a ridge silhouette).
@@ -405,7 +413,7 @@ vec3 traceReflection(float zw0, out float zhit, out float hamb){
 		float zse=ssrDepth(pe,type);
 		bool occluded=type>0.5 && zse*(1.0+SSR_THICK)<zprev;
 		if(!occluded){
-			if(type>2.1){
+			if(type>ssr_hit_type){
 				hit=true;
 				t=1.0;
 			}
@@ -472,7 +480,7 @@ vec3 traceReflection(float zw0, out float zhit, out float hamb){
 		float type;
 		float zs=ssrDepth(ssrPix(s0+d*tm,lo,hi),type);
 		float zr=ssrLin(mix(zw0,zw1,tm));
-		if(type>2.1 && zr>zs*(1.0+SSR_EPS))
+		if(type>ssr_hit_type && zr>zs*(1.0+SSR_EPS))
 			tb=tm;
 		else
 			ta=tm;

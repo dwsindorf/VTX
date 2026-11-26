@@ -31,6 +31,7 @@ SRC_FILES        = \
 			 VtxDefaultTabs.cpp \
              VtxErodeFunct.cpp \
              VtxGulliesFunct.cpp \
+             VtxGulliesTabs.cpp \
              VtxErodeTabs.cpp \
              VtxProcessTabs.cpp \
 			 VtxExprEdit.cpp \

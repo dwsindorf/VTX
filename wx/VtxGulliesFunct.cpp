@@ -4,7 +4,7 @@
 
 //########################### VtxGulliesFunct Class ########################
 // Function Editor page for gullies(start,levels,depth,density,branch,atten,
-// delf,bias,shape)expr: branching gullies carved into the expression after it
+// delf,bias,shape,balance,spacing,skew)expr: branching gullies carved into the expression after it
 // (TNgullies, Erode.cpp)
 
 #define VALUE1 60
@@ -21,18 +21,23 @@ SET_SLIDER_EVENTS(GFUNCT_GAIN,   VtxGulliesFunct, Gain)
 SET_SLIDER_EVENTS(GFUNCT_LAC,    VtxGulliesFunct, Lac)
 SET_SLIDER_EVENTS(GFUNCT_BIAS,   VtxGulliesFunct, Bias)
 SET_SLIDER_EVENTS(GFUNCT_SHAPE,  VtxGulliesFunct, Shape)
+SET_SLIDER_EVENTS(GFUNCT_BAL,    VtxGulliesFunct, Balance)
+SET_SLIDER_EVENTS(GFUNCT_SPC,    VtxGulliesFunct, Spacing)
+SET_SLIDER_EVENTS(GFUNCT_SKEW,   VtxGulliesFunct, Skew)
+EVT_CHECKBOX(ID_GFUNCT_SCALE_CHK, VtxGulliesFunct::OnScaleEvent)
 END_EVENT_TABLE()
 
 // defaults (as TNgullies::eval)
-static const double dflt[9]={10,4,0.03,1.5,1,1,2,0,1};
+static const double dflt[12]={10,4,0.03,1.5,1,0.25,2,0,1,0,0,0};
 
 VtxGulliesFunct::VtxGulliesFunct(wxWindow* parent, wxWindowID id,
         const wxPoint& pos, const wxSize& size, long style, const wxString& name)
         : VtxFunctMgr(parent, id, pos, size, style, name)
 {
     ScaleSlider=OrdersSlider=DepthSlider=SlopeSlider=0;
-    BranchSlider=GainSlider=LacSlider=BiasSlider=ShapeSlider=0;
+    BranchSlider=GainSlider=LacSlider=BiasSlider=ShapeSlider=BalanceSlider=SpacingSlider=SkewSlider=0;
     m_enabled=true;
+    m_scale=0;
     Create(parent, id, pos, size, style, name);
 }
 
@@ -88,9 +93,9 @@ void VtxGulliesFunct::AddControlsTab(wxWindow *panel)
     // ── Properties ────────────────────────────────────────────
     wxBoxSizer *gully_box = new wxStaticBoxSizer(wxVERTICAL, panel, wxT("Properties"));
     wxBoxSizer *row3 = new wxBoxSizer(wxHORIZONTAL);
-    DepthSlider = add_slider(panel, row3, ID_GFUNCT_DEPTH_SLDR, "Depth", 0, 1, dflt[2],
+    DepthSlider = add_slider(panel, row3, ID_GFUNCT_DEPTH_SLDR, "Depth", 0, 20, dflt[2],
         "Maximum depth of the gullies, in the units of the expression\n"
-        "they cut into");
+        "they cut into (with Scale: in tenths of a gully cell across)");
     SlopeSlider = add_slider(panel, row3, ID_GFUNCT_SLOPE_SLDR, "Density", 0.1, 4, dflt[3],
         "Gullies per cell on steep ground; fewer on gentle slopes\n"
         "and none on flat ground");
@@ -108,9 +113,32 @@ void VtxGulliesFunct::AddControlsTab(wxWindow *panel)
 
     wxBoxSizer *row5 = new wxBoxSizer(wxHORIZONTAL);
     ShapeSlider = add_slider(panel, row5, ID_GFUNCT_SHAPE_SLDR, "Shape", 0.2, 4, dflt[8],
-        "Cross section: >1 narrow gullies between rounded ridges,\n"
-        "<1 wide gullies meeting at sharp crests (1: unchanged)");
+        "Cross section exponent (0.2 to 4; 1 is the plain profile):\n"
+        "above 1, narrow gullies between rounded ridges;\n"
+        "below 1, wide gullies meeting at sharp crests");
+    BalanceSlider = add_slider(panel, row5, ID_GFUNCT_BAL_SLDR, "Balance", 0, 1, dflt[9],
+        "0: gullies only cut down, so slopes sink and leave a moat\n"
+        "where they meet flat ground; 1: the ridges between gullies\n"
+        "rise as much as the gullies sink, so slopes keep their height");
     gully_box->Add(row5, 0, wxALIGN_LEFT|wxALL, 0);
+
+    wxBoxSizer *row6 = new wxBoxSizer(wxHORIZONTAL);
+    SpacingSlider = add_slider(panel, row6, ID_GFUNCT_SPC_SLDR, "Spacing", 0, 1, dflt[10],
+        "0: the same gully spacing on all slopes (gentle slopes get\n"
+        "shallower gullies); 1: gentle slopes also get fewer, wider\n"
+        "gullies (the first version's look)");
+    SkewSlider = add_slider(panel, row6, ID_GFUNCT_SKEW_SLDR, "Skew", -1, 1, dflt[11],
+        "Lean of the gullies, as in the first version (1: as much):\n"
+        "gullies on both sides of a valley lean the same way and\n"
+        "valley floors stay cut (0: straight down the slope;\n"
+        "negative: lean the opposite way)");
+    gully_box->Add(row6, 0, wxALIGN_LEFT|wxALL, 0);
+
+    m_scale = new wxCheckBox(panel, ID_GFUNCT_SCALE_CHK, "Scale");
+    m_scale->SetToolTip("Depth relative to the gully size (1: a tenth of a cell\n"
+        "across), so the same Depth looks the same at any Start and\n"
+        "Bias and Density don't change with Depth (as noise Scale)");
+    gully_box->Add(m_scale, 0, wxALIGN_LEFT|wxALL, 4);
     boxSizer->Add(gully_box, 0, wxALIGN_LEFT|wxALL, 0);
 }
 
@@ -119,20 +147,31 @@ void VtxGulliesFunct::setFunction(wxString f)
     TNgullies *tc = (TNgullies*)TheScene->parse_node(f.ToAscii());
     if (!tc) return;
     m_enabled = tc->isEnabled();
+    m_scale->SetValue((tc->options & SCALE)!=0);
+    setDepthRange();
     TNarg &args = *((TNarg*)tc->left);
-    ExprSliderCtrl *s[9]={ScaleSlider,OrdersSlider,DepthSlider,SlopeSlider,
-                          BranchSlider,GainSlider,LacSlider,BiasSlider,ShapeSlider};
-    for(int i=0;i<9;i++){
+    ExprSliderCtrl *s[12]={ScaleSlider,OrdersSlider,DepthSlider,SlopeSlider,
+                          BranchSlider,GainSlider,LacSlider,BiasSlider,ShapeSlider,
+                          BalanceSlider,SpacingSlider,SkewSlider};
+    for(int i=0;i<12;i++){
         TNode *a=args[i];
         if(a) s[i]->setValue(a); else s[i]->setValue(dflt[i]);
     }
     delete tc;
 }
 
+// Depth slider range: in tenths of a cell with Scale, else expr units
+void VtxGulliesFunct::setDepthRange()
+{
+    DepthSlider->setRange(0, m_scale->GetValue()?4:20);
+    DepthSlider->setSliderFromValue();   // keeps the text (maybe an expr)
+}
+
 void VtxGulliesFunct::getFunction()
 {
     wxString s = "gullies(";
-    if (!m_enabled) s += "DISABLE,";
+    if (!m_enabled) s += m_scale->GetValue() ? "DISABLE|SCALE," : "DISABLE,";
+    else if (m_scale->GetValue()) s += "SCALE,";
     s += ScaleSlider->getText()  + ",";
     s += OrdersSlider->getText() + ",";
     s += DepthSlider->getText()  + ",";
@@ -141,7 +180,10 @@ void VtxGulliesFunct::getFunction()
     s += GainSlider->getText()   + ",";
     s += LacSlider->getText()    + ",";
     s += BiasSlider->getText()   + ",";
-    s += ShapeSlider->getText();
+    s += ShapeSlider->getText()  + ",";
+    s += BalanceSlider->getText() + ",";
+    s += SpacingSlider->getText() + ",";
+    s += SkewSlider->getText();
     s += ")";
     functDialog->getFunct(s);
 }

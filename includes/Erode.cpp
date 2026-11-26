@@ -448,7 +448,8 @@ void TNerode::buildImage(){
 
 //************************************************************
 // TNgullies class
-//   gullies(start,levels,depth,density,twist,atten,delf,bias,shape)expr
+//   gullies(start,levels,depth,density,twist,atten,delf,bias,shape,
+//           balance)expr
 //   (panel names; the code below uses scale,orders,slope,branch,lac)
 //
 // Erosion filter: carves branching gullies into the height expr, running
@@ -467,15 +468,25 @@ void TNerode::buildImage(){
 //   start      gully size: 2^start cells across the planet (as a noise
 //              start)                                          default 10
 //   levels     number of octaves, faded with the level of detail      4
-//   depth      maximum depth of the gullies (units of expr)        0.03
-//   density    gullies per cell on steep ground (fewer on gentle
-//              slopes, none on flat ground)                         1.5
+//   depth      maximum depth of the gullies (units of expr; with the
+//              SCALE option, in tenths of the gully cell width)    0.03
+//   density    gullies per cell (on gentle slopes: see spacing)     1.5
 //   twist      how much finer gullies follow the coarser ones         1
-//   atten      depth falloff: each octave delf^-atten as deep         1
+//   atten      depth falloff: each octave delf^-atten as deep      0.25
 //   delf       frequency ratio between octaves                        2
 //   bias       slope bias: half depth where the ground rises bias
-//              gully depths across a cell (0: off)                    0
+//              gully depths across a cell (with SCALE, tenths of a
+//              cell width: independent of depth) (0: off)             0
 //   shape      cut profile exponent (>1 rounded ridges, <1 sharp)     1
+//   balance    0: only cuts down (slopes sink by ~depth/2); 1: ridges
+//              rise as much as gullies sink (slopes keep their mean
+//              height, no moat at their foot)                         0
+//   spacing    0: the same gully spacing on all slopes (shallower on
+//              gentle ones); 1: also fewer, wider gullies on gentle
+//              slopes and full-strength twist (the first version)     0
+//   skew       the first version's one-sided slope error: gullies
+//              lean one way, valley floors stay cut (1: as then;
+//              negative: the opposite lean)                           0
 //
 // Terrain heights only (CPU); expr passes through in shader passes.
 //************************************************************
@@ -499,8 +510,12 @@ void TNgullies::save(FILE *f)
 void TNgullies::propertyString(char *s)
 {
 	sprintf(s+strlen(s),"%s(",typeName());
-	if(options & DISABLE)
-		strcat(s,"DISABLE,");
+	// the enabled flag (the scene tree's Enable item or the function
+	// editor's checkbox) is saved as DISABLE
+	if(!isEnabled())
+		strcat(s,(options & SCALE)?"DISABLE|SCALE,":"DISABLE,");
+	else if(options & SCALE)
+		strcat(s,"SCALE,");
 	TNarg *arg=(TNarg*)left;
 	while(arg){
 		arg->valueString(s);
@@ -572,10 +587,11 @@ void TNgullies::eval()
 		right->eval();
 		return;
 	}
-	double a[9]={10,4,0.03,1.5,1,1,2,0,1};  // defaults
-	getargs(left,a,9);
+	double a[12]={10,4,0.03,1.5,1,0.25,2,0,1,0,0,0};  // defaults
+	getargs(left,a,12);
 	double scale=a[0], orders=a[1], depth=a[2], slope=a[3], branch=a[4],
-		   atten=a[5], lac=a[6], bias=a[7], shape=a[8];
+		   atten=a[5], lac=a[6], bias=a[7], shape=a[8], balance=a[9],
+		   spacing=clamp(a[10],0,1), skew=a[11];
 	if(lac<1.01) lac=1.01;
 	// amplitude of each octave relative to the one before (as TNnoise H)
 	double gain=pow(lac,-atten);
@@ -583,6 +599,18 @@ void TNgullies::eval()
 	Point4D p4=TheNoise.get_point();
 	Point p(p4.x,p4.y,p4.z);
 	double F0=pow(2.0,scale);
+	// SCALE: depth is relative to the gully cell size, so the same depth
+	// looks the same at any Start: depth 1 is a tenth of the cell width.
+	// The noise sphere has radius 0.5, so a cell is 2/F0 planet radii
+	// across, and heights are in units of hscale radii. The slope (below)
+	// is then measured against that fixed unit, not against depth, so
+	// Bias and Density don't change with Depth.
+	extern double Hscale;
+	double sunit=0;   // height unit of the slope (0: depth)
+	if((options & SCALE) && Hscale>0){
+		sunit=0.1*2.0/(F0*Hscale);
+		depth*=sunit;
+	}
 
 	// tangent frame on the noise sphere (center 0.5,0.5,0.5)
 	Point nrm=p-Point(0.5,0.5,0.5);
@@ -593,19 +621,43 @@ void TNgullies::eval()
 	Point t1=up.cross(nrm).normalize();
 	Point t2=nrm.cross(t1);
 
-	// slope of expr: forward differences half a gully cell apart
-	double h=0.5/F0;
-	double z[2];
-	Point tv[2]={t1,t2};
-	for(int i=0;i<2;i++){
+	// slope of expr: central differences across half a gully cell (one-
+	// sided ones measure the slope h/2 away, which shifts the cut to one
+	// side of narrow features such as crater walls)
+	// Height-map textures (Texture(..,HMAP,..)) look up Theta, Phi rather
+	// than the noise point, so those move to each sample too (else an
+	// Htmap would show no slope and get no gullies). The noise point is
+	// rectangular(Theta,Phi) on a 0.5 sphere: x=-cos(phi)cos(theta),
+	// y=sin(phi), z=cos(phi)sin(theta); offsets are applied as differences
+	// so Theta keeps its range.
+	double h=0.25/F0;
+	double z[4];
+	Point tv[4]={t1,t2,t1*-1.0,t2*-1.0};
+	double th0=Theta, ph0=Phi;
+	Point c0=p-Point(0.5,0.5,0.5);
+	double r0=c0.length();
+	double pth=r0>0?atan2(c0.z,-c0.x)*DPR:0;
+	double pph=r0>0?asin(clamp(c0.y/r0,-1,1))*DPR:0;
+	for(int i=0;i<4;i++){
 		Point q=p+tv[i]*h;
 		Point4D q4(q.x,q.y,q.z,p4.w);
+		Point cq=q-Point(0.5,0.5,0.5);
+		double rq=cq.length();
+		if(r0>0 && rq>0){
+			double dth=atan2(cq.z,-cq.x)*DPR-pth;
+			if(dth>180) dth-=360;
+			else if(dth<-180) dth+=360;
+			Theta=th0+dth;
+			Phi=ph0+asin(clamp(cq.y/rq,-1,1))*DPR-pph;
+		}
 		TheNoise.push(q4);
 		SPUSH;
 		right->eval();
 		z[i]=S0.pvalid()?S0.p.z:S0.s;
 		SPOP;
 		TheNoise.pop();
+		Theta=th0;
+		Phi=ph0;
 	}
 	right->eval();   // last, so S0 and Td are those of the point itself
 	double base=S0.pvalid()?S0.p.z:S0.s;
@@ -613,8 +665,29 @@ void TNgullies::eval()
 		return;
 
 	// slope in cell units: the rise across a cell, in units of depth
-	Point g=(t1*(z[0]-base)+t2*(z[1]-base))/h;
-	g=g/(F0*depth);
+	// (with SCALE, of a tenth of a cell width: depth 1)
+	Point g=(t1*(z[0]-z[2])+t2*(z[1]-z[3]))/(2*h);
+	// skew: add back the error of the first version's one-sided samples
+	// (1: as much). That is the curvature along t1 and t2, which keeps its
+	// sign across a valley floor or crest while the slope flips: the slope
+	// doesn't vanish there (no uncut strip) and gullies on both sides lean
+	// the same way (twisted). Its direction follows the t1,t2 frame.
+	// Where the ground is convex (crests, the tops of ravines) the slope
+	// is small and the nudge took over, so gullies ran along the frame
+	// rather than downhill (streaks): there each component is softly
+	// capped at the slope (n|g|/(n+|g|)). Valley floors (concave) keep
+	// the full nudge, which is what keeps them cut.
+	if(skew!=0){
+		double gl=g.length();
+		double cv[2]={z[0]+z[2]-2*base, z[1]+z[3]-2*base};
+		for(int i=0;i<2;i++){
+			double n=cv[i]*(skew/h);
+			if(cv[i]<0 && gl+fabs(n)>0)
+				n*=gl/(gl+fabs(n));
+			g=g+tv[i]*n;
+		}
+	}
+	g=g/(F0*(sunit>0?sunit:depth));
 
 	// octaves allowed by the level of detail (as TNnoise: frequency
 	// 2^k up to Td.level/2+4), the last one faded in
@@ -622,36 +695,59 @@ void TNgullies::eval()
 	double lstep=log(lac)/log(2.0);
 	double kslope=slope>1?log(slope)/log(2.0):0;
 
-	double sum=0, atot=0, amp=1, f=1;
+	double sum=0, atot=0, wtot=0, amp=1, f=1;
 	Point hd(0,0,0);
 	for(int i=0;i<(int)ceil(orders);i++){
 		double k=scale+i*lstep+kslope;
 		double fade=clamp(kmax-k,0,1)*clamp(orders-i,0,1);
 		if(fade<=0)
 			break;
-		// across the slope, m/(1+m) x slope gullies per cell: none on
-		// flat ground, up to slope on steep ground (so steep terrain
-		// doesn't make them finer than the cells)
+		// across the slope, slope (density) gullies per cell. Gentle
+		// slopes get weaker gullies (weight w=m/(1+m)) and, with spacing,
+		// fewer of them: spacing 0 keeps density everywhere (finely
+		// textured), 1 scales it by w (the first version: fewer, larger
+		// gullies on gentle slopes). Thinning alone made a ridge band
+		// along crests, where the slope passes through zero; the weight
+		// fades that out. A sign flip of the direction there doesn't
+		// matter (the stripes are cosines).
 		Point sv=g+hd*branch;
 		double m=sv.length();
-		Point dir=sv.cross(nrm)*(slope/(1+m));
+		double w=m/(1+m);
+		double q=1-spacing+spacing*w;
+		Point dir=m>0?sv.cross(nrm)*(slope*q/m):Point(0,0,0);
 		Point d;
 		double v=gully_octave(p*(F0*f),dir,d);
 		sum+=fade*amp*v;
 		atot+=fade*amp;
-		hd=hd+d*(fade*amp*f);
+		wtot+=fade*amp*w;
+		// twist: the weight w weakens it on gentle slopes; spacing 1 drops
+		// that, as the first version (stronger bending down the slopes)
+		hd=hd+d*(fade*amp*f*((1-spacing)*w+spacing));
 		amp*=gain;
 		f*=lac;
 	}
 	if(atot<=0)
 		return;
+	double wt=wtot/atot;   // gully strength 0 (flat) .. 1 (steep)
 	// 1 on ridges and flat ground, -1 in the gullies: cut 0..depth
 	double c=clamp(0.5*(1-sum/atot),0,1);
 	// shape: >1 narrow gullies between rounded ridges, <1 wide gullies
 	// meeting at sharp crests
 	if(shape>0 && shape!=1)
 		c=pow(c,shape);
-	double cut=depth*c;
+	// balance: take off the average cut, so the ridges between gullies
+	// rise as much as the gullies sink and a slope keeps its mean height
+	// (without it the walls sink by about depth/2 and leave a moat where
+	// they meet flat ground). The mean of c^shape for c=(1-cos)/2 is
+	// gamma(shape+1/2)/(sqrt(pi)*gamma(shape+1)), 1/2 for shape 1.
+	if(balance>0){
+		double s=shape>0?shape:1;
+		double cmean=tgamma(s+0.5)/(sqrt(PI)*tgamma(s+1));
+		c-=balance*cmean;
+	}
+	// weak gullies on gentle slopes and at crests: with balance the cut
+	// fades to 0 about the slope's mean height, so crests get no lip
+	double cut=depth*c*wt;
 	// slope bias: half depth where the base slope is bias (rise across a
 	// cell in gully depths), fading to none on flat ground
 	if(bias>0){

@@ -3,38 +3,73 @@ Scene() {
 		view=SURFACE;
 		phi=-12.5162;
 		theta=108.869;
-		height=23393.4 ft;
+		height=28422.2 ft;
 		gndlvl=1301.69 ft;
-		time=26813.8;
+		time=456814;
 		vstride=0.02;
 		hstride=1;
 		astride=1;
 		zoom=0.002;
 		minh=5.68182e-10;
 		minr=0.00200025;
-		heading=-2;
+		heading=-11;
 		tilt=-9;
 		angle=9;
 		fov=35;
 		gstride=586570;
 		viewobj=Universe.1.Galaxy.1.System.1.Planet.1;
 	}
+	View{
+		time=453000;
+	}
 	Universe {
 		Galaxy(20000) {
-			name="Uncharted";
-			noise.expr=noise(GRADIENT|NLOD,2,7,1,0.2)+0.1*noise(GRADIENT|NLOD,14,5,0.5);
-			color.expr=1*DENSITY;
-			color.list=Colors(
-				Color(0.50,0.00,0.25),
-				Color(0.00,0.00,1.00),
-				Color(0.00,0.72,1.00),
-				Color(0.50,1.00,1.00),
-				Color(1.00,0.27,0.00),
-				Color(1.00,0.70,0.20),
-				Color(1.00,1.00,0.40),
-				Color(1.00,1.00,0.70)
-				);
+			arms.ampl=2.04138;
+			arms.lift=1.01026;
+			arms.stretch=0.103321;
+			arms.warp=0.033652;
+			arms.waves=2.33101;
+			arms.width=0.28145;
+			center.bias=0.960236;
+			center.radius=0.205329;
+			color.arms=Color(0.47,0.5,1);
+			color.clusters=Color(0.13,0.16,0.95);
+			color.core=Color(0.97,0.82,0.63,0.58);
+			color.disk=Color(0.78,0.99,0.98,0.49);
+			color.dust=Color(0.62,0.32,0,0.02);
+			color.nursery=Color(0.97,0.52,0);
+			compression=0.646442;
+			density=1.39425;
+			dust.lit=0.47943;
+			dust.spread=0.444783;
+			far.density=5;
+			far.random=1.71623;
+			far.size=1.5;
+			galaxy.type=1;
+			gaps.density=1.34007;
+			gaps.stretch=0;
+			gradient=4.46448;
+			milkyway.ampl=2.1636;
+			name="Spiral6";
+			near.size=3;
+			noise.amplitude=0.994459;
+			noise.cutoff=0.149259;
+			nova.density=0.0394832;
+			nova.size=1.18295;
+			nursery.ampl=0.928453;
+			rseed=0.636572;
+			sky.band=0.402684;
+			sky.stars=20;
+			twist.radius=2.30716;
+			twist.rotation=1.60667;
+			variability=2.47583;
+			young.inner=0.401118;
+			dust.expr=noise(SIMPLEX|NABS|NLOD,1.812,3.005,1,0.5126,2.1,0.993,2,0,-0.239,1e-06);
+			milkyway.expr=noise(GRADIENT,0.003834,5,0.5,0.5,2,0.955,2,0,0,1e-06);
+			nursery.expr=noise(GRADIENT|NABS,3.257,5.362,0.5,0.5,2,1,4,0,0,1e-06);
+			arms.expr=noise(VORONOI|NABS,-0.1094,5.753,1,0.2287,2,1,2,0,0,1e-06);
 			System(1000) {
+				origin=Point(4000,0,0);
 				Star(1.5,0) {
 					color=Color(1,1,0.8);
 					diffuse=Color(1,1,1);
@@ -42,7 +77,7 @@ Scene() {
 					name="Sol";
 					specular=Color(1,1,1);
 					temperature=5773.8;
-					bands("star1",ACHNL|CLAMP,16,Color(1,1,0.898),Color(1,0.937,0.122),Color(1,0.353,0.275),Color(0.702,0.361,0.016),
+					bands("star1",ACHNL|BLEND|CLAMP|DECAL|REPLACE,16,Color(1,1,0.898),Color(1,0.937,0.122),Color(1,0.353,0.275),Color(0.702,0.361,0.016),
 						Color(0.463,0.039,0.122),
 						Color(0.024,0.02,0.125));
 					Surface{
@@ -70,14 +105,25 @@ Scene() {
 					hscale=0.02;
 					name="Mars";
 					ocean.auto=1;
-					ocean.level=-10000 ft;
+					ocean.level=-15000 ft;
+					ocean.liquid.clarity=300 ft;
+					ocean.liquid.color1=Color(0.67,0.93,0.93);
+					ocean.liquid.mix=0.95;
+					ocean.liquid.trans=10;
+					ocean.liquid.volatility=0.00017532;
+					ocean.solid.albedo=0.09722;
+					ocean.solid.color2=Color(0.4,0.67,0.8);
+					ocean.solid.volatility=0.0392496;
 					ocean.state=2;
+					season.factor=0.8254;
+					shadow=Color(0,0,0,0.45);
 					shine=5.56269;
 					specular=Color(1,1,1,0.18);
+					temp.factor=0.2;
 					tilt=25;
 					year=687;
-					ocean.expr=noise(GRADIENT,8,14,0.59,0.5,2,0.8,4,1,0,0);
-					bands("alpine",ACHNL|CLAMP,64,0.14814,0.22222,RAND,Color(0,0.298,0.098),
+					ocean.expr=noise(GRADIENT|NLOD,8,14,0.59,0.5,2,0.8,4,1,0,1e-06);
+					bands("alpine",ACHNL|BLEND|CLAMP|DECAL|REPLACE,64,0.14814,0.22222,RAND,Color(0,0.298,0.098),
 						Color(0.2,0.4,0.098,0.698),
 						Color(0.298,0.498,0,0.698),
 						Color(0.4,0.498,0,0.698),
@@ -87,35 +133,50 @@ Scene() {
 						Color(0.957,0.706,0.42,0.698),
 						Color(0.953,0.757,0.173,0));
 					Surface{
-						terrain=ocean(noise(GRADIENT|NABS|NEG|SCALE,16,5.5,1,0.5,2.08,0.38,-0.2,0,0,1e-06),noise(GRADIENT|NABS|SCALE|SQR,15.2,8.6,0.1,0.4,1.84,0.73,-0.3,0,0,1e-06))
-								snow(-0.7,2.2,0.61,0.17,1,0.82)
-								Z(craters(ID4,4,0.000622518,0.2,0,0.1,0.02,1,1,0.1,2.1,0.8,0.61,0.42,0)
+						terrain=ocean(noise(GRADIENT|NLOD|SCALE,18,2,1,0.8,2.03,1,1,0,0,1e-06)+noise(GRADIENT|NABS|NLOD|SCALE,21,3,0.97,0.5,2,0.02,1.01,0,0,1e-06),noise(GRADIENT|NABS|SCALE|SQR,15.2,8.6,0.1,0.4,1.84,0.73,-0.34,0,0.005,1e-06))
+								snow(0.7,3.87,0.61,-0.787,1,0.82)
+								gullies(SCALE,8,4,1,2,1,0.5,2.2,1,1,1,0,1)Z(craters(ID4,4,0.000622518,0.2,0,0.1,0.02,1,1,0.1,2.1,0.8,0.61,0.42,0)
 								fractal(SQR|SS,14.1,11.1,0,0.1,3,0.24,0.08,0.42,0.35,0)noise(GRADIENT|NABS|SCALE|SQR,19,6,1,0.5,1.58,0.54,1,0,0,1e-06)+craters(ID3,4,0.000622518,0.5,0.37,0.26,0.1,1,0,0.5,1,0.8,0.6,0.2,0))+
-								Texture("alpine",TEX,1,2,1,0,1,2,0.5,0,0,1.44448,-0.5,-0.83336)+
-								Texture("Shist1",BUMP|TEX,2896.31,0.66656,1.66668,0,12.6669,2,0.5,0,0,0,0,0)+
+								Texture("alpine",TEX,1,2,1,0,1,2,0.5,0,0,-1,0,0.46032)+
+								Texture("Shist1",BUMP|TEX,512,0.1,1.66668,0,10,2,0.5,0,0,0,0,0)+
 								Texture("mars",BUMP|TEX,1,1.75,2,0,1,2,0.5,0)+
 								Texture("mars_hmap",HMAP,1,1,1.61112,0,1,2,0.5,0,1,0.25,0,0,0,0);
 					}
-					Clouds(0.00204) {
-						crot=1;
-						name="Clouds2D";
-						resolution=4;
-						rseed=1.40819;
+					Clouds(0.002015) {
+						ambient=Color(1,1,1,0.1);
+						diffusion=2;
+						name="Stormy";
+						resolution=16;
+						shine=0.25;
+						specular=Color(1,1,1,0.31);
+						vol_coverage=-0.46876;
+						vol_freq=0.224758;
+						vol_htvar=14.0625;
+						vol_hvar=1;
+						vol_mode=1;
+						vol_top=7.04849;
 						Surface{
-							terrain=Color(1,1,1,twist(0.1,noise(GRADIENT|FS|NABS|SQR,1,6.4,1,0.5,2.06,1,1,0,0.8)));
+							terrain=Z(noise(SIMPLEX|FS|NLOD|SCALE|SQR|TA|UNS,5,8.5,1,0.329,2.172,0.27,1,0,0,1e-05))+Color(1,1,1,1);
+						}
+					}
+					Clouds(0.00204) {
+						emission=Color(1,1,1,0.05);
+						resolution=16;
+						Surface{
+							terrain=Color(1,1,1,0.85*clamp(0.578*(storms(0.352,1.66,twist(0.149,noise(SIMPLEX|FS|NABS|SQR|TA,1,4,1,0.775,2.7,1.5,1,0,0.973,1e-05)))+storms(0.176,1.66,noise(SIMPLEX|FS|TA,3,8,1,0.6,2.2,0.8,1,0,0.883,1e-05))+storms(0.088,1.66,noise(SIMPLEX|FS|NABS|TA,6,6,1,0.5,2.2,0.3,1,0,0.35,1e-05))+zonal(0.421,0.425,0.22)),0,1));
 						}
 					}
 					Sky(0.00212875) {
 						color=Color(0,0.65,0.9);
 						day=24;
-						density=0.15278;
-						ghg_fraction=0.1;
+						density=0.2;
+						ghg_fraction=0.3;
 						haze.color=Color(1,1,1,0.67);
 						haze.grad=0.86586;
 						haze.value=0.666667;
 						name="Sky";
-						pressure=0.2;
-						resolution=4;
+						pressure=1.91;
+						resolution=16;
 						rseed=1.58657;
 						sky.grad=0.408416;
 						specular=Color(1,1,1);

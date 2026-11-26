@@ -43,7 +43,8 @@ enum {
 
 	COLOR_TEST  = 0x00100000,
 	DENSITY_TEST= 0x00200000,
-	
+	CSMOOTH     = 0x00400000,  // craters: smooth (C1) profile, no slope breaks
+
     NOLOD   	= 0x01000000,
     NNBRS   	= 0x02000000,
     MAXA    	= 0x04000000,

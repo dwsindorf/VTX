@@ -40,7 +40,7 @@ public:
 
 //************************************************************
 // Class TNgullies  gullies(start,levels,depth,density,branch,atten,
-//                          delf,bias,shape)expr
+//                          delf,bias,shape,balance,spacing,skew)expr
 // erosion filter: branching gullies carved into the height expr
 // (see Erode.cpp)
 //************************************************************
@@ -51,6 +51,11 @@ public:
 	TNgullies(int t, TNode *l, TNode *r);
 	void eval();
 	int typeValue()			{ return ID_GULLIES;}
+	// scene tree insert position only (VtxSceneDialog::addToTree): after
+	// ocean, fog, plants, rocks etc., just before the terrain's Z() points
+	// and textures, so it carves only those (an ocean before it would be
+	// re-evaluated and distorted)
+	int typeLevel()			{ return ID_LEVEL7;}
 	const char *typeName ()	{ return "gullies";}
 	void save(FILE*);
 	void propertyString(char *s);

@@ -58,6 +58,8 @@ enum {
     ID_RNOISE_DEFAULT,
     ID_VNOISE_EDIT,
     ID_VNOISE_DEFAULT,
+    ID_SMOOTH_SLDR,
+    ID_SMOOTH_TEXT,
 };
 
 IMPLEMENT_CLASS(VtxCratersFunct, wxNotebook )
@@ -83,6 +85,7 @@ SET_SLIDER_EVENTS(NOISE_BIAS_MIN,VtxCratersFunct,NoiseBiasMin)
 EVT_CHOICE(ID_SCALE_MULT, VtxCratersFunct::OnChangeEvent)
 EVT_CHOICE(ID_SEED, VtxCratersFunct::OnChangeEvent)
 EVT_CHOICE(ID_ORDERS, VtxCratersFunct::OnChangeEvent)
+SET_SLIDER_EVENTS(SMOOTH,VtxCratersFunct,Smooth)
 EVT_BUTTON(ID_RNOISE_EDIT, VtxCratersFunct::OnEditRNoise)
 EVT_BUTTON(ID_VNOISE_EDIT, VtxCratersFunct::OnEditVNoise)
 EVT_BUTTON(ID_RNOISE_DEFAULT, VtxCratersFunct::OnDefaultRNoise)
@@ -125,6 +128,14 @@ bool VtxCratersFunct::Create(wxWindow* parent,
     Show(false);
 
     return true;
+}
+
+// tooltip on a slider control's label and slider
+static void set_tip(Slider *s, const char *tip)
+{
+	s->slider->SetToolTip(tip);
+	if(s->label)
+		s->label->SetToolTip(tip);
 }
 
 void VtxCratersFunct::AddCratersTab(wxWindow *panel){
@@ -260,6 +271,33 @@ void VtxCratersFunct::AddCratersTab(wxWindow *panel){
 	shape->Add(hline,0,wxALIGN_LEFT|wxALL,0);
 	showNoise();
 
+	m_orders->SetToolTip("Number of crater size levels: each level adds smaller\n"
+		"craters, Delta times the size of the level before");
+	set_tip(DensitySlider,"Fraction of cells that get a crater (0..1); can be an\n"
+		"expression to vary crater cover across the planet");
+	m_seed->SetToolTip("Random seed: a different ID gives a different set of\n"
+		"crater positions and sizes");
+	ScaleSlider->slider->SetToolTip("Size of the largest craters (times the factor on the\n"
+		"right), relative to the planet radius: a crater's radius is at\n"
+		"most half this");
+	m_scale_exp->SetToolTip("Size factor for the largest craters");
+	set_tip(DeltaSizeSlider,"Size ratio from one level to the next\n"
+		"(0.5: each level's craters are half the size)");
+	set_tip(AmplSlider,"Overall height scale of the craters: Rise and Drop\n"
+		"(Shape tab) are multiplied by this and by each crater's size");
+	set_tip(ImpactSlider,"How much newer craters wipe out older ones where they\n"
+		"overlap (0: crater shapes just add; 1: a new crater replaces\n"
+		"the terrain under it)");
+	set_tip(VNoiseSlider,"Amount of vertical noise: roughens crater heights\n"
+		"(walls and rim)");
+	set_tip(RNoiseSlider,"Amount of radial noise: makes crater outlines and rims\n"
+		"irregular instead of circular");
+	set_tip(NoiseBiasSlider,"Taper: noise strength toward the crater center, relative\n"
+		"to its outer edge (1: the same everywhere; 0: none in the middle)");
+	set_tip(NoiseBiasMinSlider,"Bias: how far out (as a fraction of the crater's reach)\n"
+		"the noise stays at the Taper level before rising to full\n"
+		"strength at the edge");
+
 	shape->SetMinSize(wxSize(BOX_WIDTH,LINE_HEIGHT+TABS_BORDER));
 	boxSizer->Add(shape,0,wxALIGN_LEFT|wxALL,0);
 }
@@ -315,8 +353,37 @@ void VtxCratersFunct::AddShapeTab(wxWindow *panel){
 
 	geometry->Add(hline,0,wxALIGN_LEFT|wxALL,0);
 
+	hline = new wxBoxSizer(wxHORIZONTAL);
+
+	SmoothSlider=new ExprSliderCtrl(panel,ID_SMOOTH_SLDR,"Smooth",LABEL1, VALUE1,SLIDER2);
+	SmoothSlider->setRange(0,1);
+	SmoothSlider->setValue(0.0);
+	hline->Add(SmoothSlider->getSizer(), 0, wxALIGN_LEFT|wxALL,0);
+
+	geometry->Add(hline,0,wxALIGN_LEFT|wxALL,0);
+
 	boxSizer->Add(geometry,0,wxALIGN_LEFT|wxALL,0);
 
+	// radii are fractions of the crater radius; heights scale with Depth
+	// (Craters tab) and the crater's size
+	set_tip(RiseSlider,"Height of the rim above the surrounding ground\n"
+		"(times Depth and the crater's size)");
+	set_tip(DropSlider,"Depth of the crater floor below the surrounding ground\n"
+		"(times Depth and the crater's size); also sets the central\n"
+		"peak's height");
+	set_tip(RimSlider,"Radius of the rim crest, as a fraction of the crater radius:\n"
+		"the inner wall runs from Floor to here, the outer slope from\n"
+		"here to the crater's edge");
+	set_tip(FloorSlider,"Radius of the flat floor, as a fraction of the crater radius\n"
+		"(must be less than Rim)");
+	set_tip(CenterSlider,"Radius of the central peak, as a fraction of the crater\n"
+		"radius (0: none). Only larger craters get one");
+	set_tip(OffsetSlider,"Reference level for Impact: where craters overlap, the\n"
+		"terrain under the newer one is pulled toward the base\n"
+		"height plus Offset");
+	set_tip(SmoothSlider,"Rounds the crater profile: 0 straight walls; 0.5 the floor\n"
+		"and outer edges blend in, the rim crest stays partly sharp;\n"
+		"1 no slope breaks at all (radial noise fades on the crest)");
 }
 void VtxCratersFunct::setFunction(wxString f){
 	TNcraters *tc=(TNcraters*)TheScene->parse_node((char*)f.ToAscii());
@@ -420,10 +487,20 @@ void VtxCratersFunct::setFunction(wxString f){
 		VNoiseSlider->setValue(a);
 	else
 		VNoiseSlider->setValue(1.0);
+	// arg 16: smooth, then the noise functions (older files: the noise
+	// functions from arg 16 on; the SMOOTH option is smooth 0.5)
+	int nfirst=17;
 	a=args[16];
 	if(a && a->typeValue()!=ID_CONST)
+		nfirst=16;
+	else if(a)
+		SmoothSlider->setValue(a);
+	else
+		SmoothSlider->setValue((mgr->options & CSMOOTH)?0.5:0.0);
+	a=args[nfirst];
+	if(a && a->typeValue()!=ID_CONST)
 		m_rnoise_expr=noiseText(a);
-	a=args[17];
+	a=args[nfirst+1];
 	if(a && a->typeValue()!=ID_CONST)
 		m_vnoise_expr=noiseText(a);
 	showNoise();
@@ -482,18 +559,15 @@ void VtxCratersFunct::getFunction(){
 	// "OFF" flag (see Placements.h) can combine as "ID3|OFF". Only emit
 	// this ptype prefix at all when there's a seed and/or we're disabled;
 	// otherwise fall back to the original ptype-less production.
-	if(pid>0 || !m_enabled){
-		if(pid>0){
-			sprintf(buff,"ID%d",pid);
-			s+=wxString(buff);
-		}
-		if(!m_enabled){
-			if(pid>0)
-				s+="|";
-			s+="OFF";
-		}
-		s+=",";
+	wxString opts;
+	if(pid>0){
+		sprintf(buff,"ID%d",pid);
+		opts+=wxString(buff);
 	}
+	if(!m_enabled)
+		opts+=wxString(opts.IsEmpty()?"":"|")+"OFF";
+	if(!opts.IsEmpty())
+		s+=opts+",";
 	int orders = m_orders->GetSelection();
 	sprintf(buff,"%d",orders+1);
 	s+=wxString(buff)+",";
@@ -533,8 +607,15 @@ void VtxCratersFunct::getFunction(){
 	s+=NoiseBiasSlider->getText()+",";
 	s+=NoiseBiasMinSlider->getText();
 
-	// noise functions, only when one has been changed from the default
-	if(m_rnoise_expr!=CraterMgr::defaultRNoiseExpr() || m_vnoise_expr!=CraterMgr::defaultVNoiseExpr())
+	// smooth (arg 16, always a number so it can't be read as a noise
+	// function), then the noise functions, each only when needed
+	bool nexpr=m_rnoise_expr!=CraterMgr::defaultRNoiseExpr() || m_vnoise_expr!=CraterMgr::defaultVNoiseExpr();
+	double sm=SmoothSlider->getValue();
+	if(sm>0 || nexpr){
+		sprintf(buff,"%g",sm);
+		s+=","+wxString(buff);
+	}
+	if(nexpr)
 		s+=","+m_rnoise_expr+","+m_vnoise_expr;
 
 	s+=")";

@@ -74,10 +74,16 @@ static const char *def_vnoise_expr="noise(GRADIENT|SQR|NEG|RO1,1,12,0.4,0.5,1.98
 //	arg[13] offset			height bias
 //	arg[14] noise_bias		noise taper
 //	arg[15] noise_bias_min	noise bias
-//	arg[16] rnoise expr		radial noise function (optional, default
+//	arg[16] smooth			profile rounding 0..1 (optional, default 0;
+//	                        see crater_step)
+//	arg[17] rnoise expr		radial noise function (optional, default
 //	                        def_rnoise_expr); arg[6] then scales it
-//	arg[17] vnoise expr		vertical noise function (optional, default
+//	arg[18] vnoise expr		vertical noise function (optional, default
 //	                        def_vnoise_expr); arg[7] then scales it
+//
+//  Files from before the smooth argument have the noise functions in
+//  arg[16], arg[17]: a function (not a number) in arg[16] is read that way.
+//  The SMOOTH option (an earlier form) is smooth 0.5.
 //
 //  Older files may give a noise function in arg[6] or arg[7] instead of a
 //  number; that still works (the function is used with a scale of 1).
@@ -118,6 +124,7 @@ CraterMgr::CraterMgr(int i) : PlacementMgr(i)
 	offset=0;
 	noise_bias=0.5;
 	noise_bias_min=0.0;
+	smooth=0;
 	ampl=1;
  	noise_vertical=1;
   	noise_radial=1;
@@ -260,6 +267,28 @@ Crater::Crater(PlacementMgr&m, Point4DL&p,int n) : Placement(m,p,n)
 }
 
 //-------------------------------------------------------------
+// crater profile step from mn at x=a (the foot of a wall) to mx at x=b:
+// a cubic (Hermite) whose slopes at the foot and the crest are m0 and m1
+// times the linear ramp's. smooth (0..1) sets them: the foot rounds first
+// (m0=1-2*smooth, flat by 0.5), the crest more slowly (m1=1-smooth):
+//   0    linear ramp (slope breaks at the floor, rim crest, outer edge)
+//   0.5  feet blend in, crest keeps half its slope (radial noise still
+//        roughens it: with zero slope there, moving r barely changes h)
+//   1    smoothstep: no slope breaks at all, crest rounded flat
+//-------------------------------------------------------------
+static inline double crater_step(double smooth, double a, double b, double x, double mn, double mx)
+{
+	if(smooth<=0)
+		return rampstep(a,b,x,mn,mx);
+	double s=smooth<1?smooth:1;
+	double m0=1-2*s, m1=1-s;
+	if(m0<0) m0=0;
+	double t=b!=a?clamp((x-a)/(b-a),0,1):1;
+	double t2=t*t, t3=t2*t;
+	return mn+(mx-mn)*((3*t2-2*t3)+m0*(t3-2*t2+t)+m1*(t3-t2));
+}
+
+//-------------------------------------------------------------
 // Crater::set_terrain()	impact terrain
 //-------------------------------------------------------------
 bool Crater::set_terrain(PlacementMgr &pmgr)
@@ -323,6 +352,9 @@ bool Crater::set_terrain(PlacementMgr &pmgr)
 		SPOP;
 		CurrentScope->revaluate();
 	}
+	double sm=mgr.smooth;
+	if(sm<=0 && (mgr.options & CSMOOTH))
+		sm=0.5;
 	b=drop;
 	h=0;
 	f=radius;
@@ -331,16 +363,16 @@ bool Crater::set_terrain(PlacementMgr &pmgr)
     	c=0.125*mgr.noise_radial;
     }
 	if(a>0 && r<=mgr.ctr-c)			// center peak
-		h=rampstep(-c,mgr.ctr-c,r,-a*drop,0);
+		h=crater_step(sm,mgr.ctr-c,-c,r,0,-a*drop);
 	if(r<=mgr.flr)					// crater floor
 		h=0;
 	else if(r<mgr.rim){				// rim (inside)
 		f=smoothstep(max,mgr.flr,r,0,radius);
-	    h=rampstep(mgr.rim,mgr.flr,r,rise,0);
-	    b=rampstep(mgr.rim,mgr.flr,r,0,drop);
+	    h=crater_step(sm,mgr.flr,mgr.rim,r,0,rise);
+	    b=crater_step(sm,mgr.flr,mgr.rim,r,drop,0);
 	}
 	else {							// rim (outside)
-	    h=rampstep(max,mgr.rim,r,0,rise);
+	    h=crater_step(sm,max,mgr.rim,r,0,rise);
 	    b=0;
 		f=smoothstep(max,mgr.flr,r,0,radius);
 	}
@@ -547,7 +579,19 @@ void TNcraters::eval()
 
 	cmgr->init();
 
-    TNode *argexpr=args[4];   // ampl expr
+	// arg 16: smooth (a number), then the noise functions; older files
+	// have the noise functions from arg 16 on
+	int nfirst=17;
+	TNode *argexpr=args[16];
+	cmgr->smooth=0;
+	if(argexpr && argexpr->typeValue()!=ID_CONST)
+		nfirst=16;
+	else if(argexpr){
+		argexpr->eval();
+		cmgr->smooth=S0.s;
+	}
+
+    argexpr=args[4];   // ampl expr
     if(argexpr){
     	argexpr->eval();
     	cmgr->ampl=S0.s;
@@ -568,7 +612,7 @@ void TNcraters::eval()
 			else
 		     	cmgr->rnoise=argexpr;
 		}
-		argexpr=args[16];         // radial noise function
+		argexpr=args[nfirst];     // radial noise function
 		if(argexpr && argexpr->typeValue() != ID_CONST)
 			cmgr->rnoise=argexpr;
 	}
@@ -583,7 +627,7 @@ void TNcraters::eval()
 		 	else
 		     	cmgr->vnoise=argexpr;
 		}
-		argexpr=args[17];         // vertical noise function
+		argexpr=args[nfirst+1];   // vertical noise function
 		if(argexpr && argexpr->typeValue() != ID_CONST)
 			cmgr->vnoise=argexpr;
 	}

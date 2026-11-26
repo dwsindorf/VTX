@@ -6,7 +6,7 @@
 #include "Erode.h"
 
 // Function Editor page for gullies(start,levels,depth,density,branch,atten,
-// delf,bias,shape)expr (TNgullies, Erode.h)
+// delf,bias,shape,balance,spacing,skew)expr (TNgullies, Erode.h)
 enum {
     ID_GFUNCT_SCALE_SLDR,  ID_GFUNCT_SCALE_TEXT,
     ID_GFUNCT_ORD_SLDR,    ID_GFUNCT_ORD_TEXT,
@@ -17,6 +17,10 @@ enum {
     ID_GFUNCT_LAC_SLDR,    ID_GFUNCT_LAC_TEXT,
     ID_GFUNCT_BIAS_SLDR,   ID_GFUNCT_BIAS_TEXT,
     ID_GFUNCT_SHAPE_SLDR,  ID_GFUNCT_SHAPE_TEXT,
+    ID_GFUNCT_BAL_SLDR,    ID_GFUNCT_BAL_TEXT,
+    ID_GFUNCT_SPC_SLDR,    ID_GFUNCT_SPC_TEXT,
+    ID_GFUNCT_SKEW_SLDR,   ID_GFUNCT_SKEW_TEXT,
+    ID_GFUNCT_SCALE_CHK,
 };
 
 class VtxGulliesFunct : public VtxFunctMgr
@@ -26,6 +30,10 @@ class VtxGulliesFunct : public VtxFunctMgr
     void AddControlsTab(wxWindow *panel);
 
     bool m_enabled;   // the dialog's "Enabled" checkbox (DISABLE option)
+    wxCheckBox *m_scale;   // SCALE option: depth relative to cell size
+
+    void setDepthRange();
+    void OnScaleEvent(wxCommandEvent& event){ setDepthRange(); getFunction();}
 
 public:
     ExprSliderCtrl *ScaleSlider;
@@ -37,6 +45,9 @@ public:
     ExprSliderCtrl *LacSlider;
     ExprSliderCtrl *BiasSlider;
     ExprSliderCtrl *ShapeSlider;
+    ExprSliderCtrl *BalanceSlider;
+    ExprSliderCtrl *SpacingSlider;
+    ExprSliderCtrl *SkewSlider;
 
     VtxGulliesFunct(wxWindow* parent, wxWindowID id,
         const wxPoint& pos  = wxDefaultPosition,
@@ -65,6 +76,9 @@ public:
     DEFINE_SLIDER_EVENTS(Lac)
     DEFINE_SLIDER_EVENTS(Bias)
     DEFINE_SLIDER_EVENTS(Shape)
+    DEFINE_SLIDER_EVENTS(Balance)
+    DEFINE_SLIDER_EVENTS(Spacing)
+    DEFINE_SLIDER_EVENTS(Skew)
 
     DECLARE_EVENT_TABLE()
 };

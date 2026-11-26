@@ -106,6 +106,7 @@ static LongSym popts[]={
 	{"FLIP",		FLIP},
 	{"NNBRS",		NNBRS},
 	{"MC3D",		MC3D},
+	{"SMOOTH",		CSMOOTH},
 	{"OFF",			OFF}
 };
 NameList<LongSym*> POpts(popts,sizeof(popts)/sizeof(LongSym));

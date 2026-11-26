@@ -47,6 +47,7 @@ static void placeInGalaxy(NodeIF *n);
 #include "VtxNebulaTabs.h"
 #include "VtxFractalTabs.h"
 #include "VtxErodeTabs.h"
+#include "VtxGulliesTabs.h"
 #include "VtxHaloTabs.h"
 #include "VtxSpritesTabs.h"
 #include "VtxPlantTabs.h"
@@ -174,6 +175,7 @@ bool VtxSceneDialog::Create( wxWindow* parent,
 	SET_TABS_OBJECT(TN_NEBULA,VtxNebulaTabs)
 	SET_TABS_OBJECT(TN_FCHNL,VtxFractalTabs)
 	SET_TABS_OBJECT(TN_ERODE,VtxErodeTabs)
+	SET_TABS_OBJECT(TN_GULLIES,VtxGulliesTabs)
 
 	currentTabs=TN_SCENE;
 	lastTabs=TN_SCENE;
@@ -644,7 +646,11 @@ NodeIF *VtxSceneDialog::addToTree(NodeIF *newObj, wxTreeItemId dstId) {
 				//sprintf(tmp,"parent %s:%X new %s:%X child %s:%X",
 				//dstObj->typeName(),dstObj->typeLevel(),newObj->typeName(),newObj->typeLevel(),obj->typeName(),obj->typeLevel());
 				//cout<<tmp<<endl;
-				if(dstObj->typeLevel()>=newObj->typeLevel()){ // 2nd child < first : insert
+				// gullies: also before a first child of its level or higher
+				// (e.g. the terrain's first Z()) so it carves that child
+				bool gfirst=newObj->typeValue()==ID_GULLIES
+					&& obj->typeLevel()>=newObj->typeLevel();
+				if(gfirst || dstObj->typeLevel()>=newObj->typeLevel()){ // 2nd child < first : insert
 					newObj=dstObj->addAfter(0, newObj);
 #ifdef DEBUG_TREE_ACTIONS
 					cout<<"2nd child < first : insert "<<newObj->typeName()<<" after "<<dstObj->typeName()<<endl;

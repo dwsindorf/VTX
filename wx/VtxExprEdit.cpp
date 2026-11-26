@@ -20,7 +20,6 @@ enum {
 };
 
 // inserted by Add > Gullies, in front of the expression to carve
-#define GULLIES_PROTOTYPE "gullies(10,4,0.03,1.5,1,1,2,0.5,1)"
 
 //************************************************************
 // Class VtxExprEdit
@@ -375,6 +374,7 @@ wxString VtxExprEdit::getPrototype(int type){
 	case TN_FCHNL:
 	case TN_CRATERS:
     case TN_ERODE:
+    case TN_GULLIES:
 		if(TheScene->getPrototype(type,prototype))
 			return wxString(prototype).Trim();
 		break;
@@ -497,7 +497,7 @@ void VtxExprEdit::OnAddItem(wxCommandEvent& event){
         str=getPrototype(TN_ERODE);
         break;
     case ID_ADD_GULLIES:
-        str=GULLIES_PROTOTYPE;
+        str=getPrototype(TN_GULLIES);
         break;
 	}
 	wxString expr=GetValue();

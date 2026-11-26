@@ -318,8 +318,29 @@ void VtxPlantTabs::setObjAttributes(){
 
 	//cout<<"set:"<<s.ToAscii()<<endl;
 
+	// density (args[3]) before and after the change
+	char old_density[1024]="";
+	char new_density[1024]="";
+	TNode *a=(*((TNarg *)obj->left))[3];
+	if(a)
+		a->valueString(old_density);
+
 	obj->setExpr((char*)s.ToAscii());
 	obj->applyExpr();
+
+	a=(*((TNarg *)obj->left))[3];
+	if(a)
+		a->valueString(new_density);
+
+	// A placement's density test (keep or reject the cell) runs once, when
+	// the placement is made, and placements are kept in the shared hash table
+	// across eval passes (Map::render_objects() only clears their per pass
+	// state). Density isn't part of the manager's hash id (setHashcode()), so
+	// without this the old placements were reused and a density change
+	// only showed after a full rebuild
+	if(strcmp(old_density,new_density))
+		PlacementMgr::free_htable();
+
 	TheView->set_changed_detail();
 	//TheScene->rebuild_all();
 

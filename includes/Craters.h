@@ -39,6 +39,7 @@ public:
 	double  offset;
 	double  noise_bias;
 	double  noise_bias_min;
+	double  smooth;   // profile rounding 0 (linear ramps) to 1 (see crater_step)
 		
 	Placement *make(Point4DL&,int);
 

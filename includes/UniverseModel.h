@@ -57,7 +57,8 @@ enum tree_codes{
 	TN_PLANT_LEAF  	= 0x0000002c,
 	TN_HARDNESS  	= 0x0000002d,
 	TN_ROCKS3D  	= 0x0000002e,
-	TN_ASTEROID     = 0x0000002f
+	TN_ASTEROID     = 0x0000002f,
+	TN_GULLIES      = 0x00000030
 
 };
 

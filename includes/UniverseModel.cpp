@@ -278,6 +278,9 @@ int UniverseModel::getPrototype(int type,char *tmp)
 	case TN_ERODE:
 		sprintf(tmp,"erode(1,0,1,0.1,1,1,0,5)\n");
 		break;
+	case TN_GULLIES:
+		sprintf(tmp,"gullies(SCALE,10,4,1,1.5,1,0.25,2,0.5,1,1)\n");
+		break;
 	case TN_GLOSS:
 		sprintf(tmp,"gloss(1,1)\n");
 		break;
@@ -374,6 +377,8 @@ ModelSym* UniverseModel::getObjectSymbol(int type){
 		return new ModelSym("Cloud",type);
 	case TN_ERODE:
 		return new ModelSym("Erode",type);
+	case TN_GULLIES:
+		return new ModelSym("Gullies",type);
 	case TN_GLOSS:
 		return new ModelSym("Gloss",type);
 	case TN_BASE:
@@ -742,6 +747,8 @@ int UniverseModel::getAddList(NodeIF *obj,LinkedList<ModelSym*>&list)
 				list.add(getObjectSymbol(TN_HARDNESS));
 			if(!obj->hasChild(ID_FCHNL))
 				list.add(getObjectSymbol(TN_FCHNL));
+			if(!obj->hasChild(ID_GULLIES))
+				list.add(getObjectSymbol(TN_GULLIES));
 			list.add(getObjectSymbol(TN_POINT));
 			list.add(getObjectSymbol(TN_TEXTURE));
 			list.add(getObjectSymbol(TN_ROCKS));
@@ -796,6 +803,8 @@ int UniverseModel::getAddList(NodeIF *obj,LinkedList<ModelSym*>&list)
 			list.add(getObjectSymbol(TN_GLOSS));
 		if(!obj->hasChild(ID_ERODE))
 			list.add(getObjectSymbol(TN_ERODE));
+		if(!obj->hasChild(ID_GULLIES))
+			list.add(getObjectSymbol(TN_GULLIES));
 		if(!obj->hasChild(ID_FCHNL))
 			list.add(getObjectSymbol(TN_FCHNL));
 		if(!obj->hasChild(ID_FOG))
@@ -995,6 +1004,9 @@ void UniverseModel::setType(NodeIF *node)
 		case ID_ERODE:
 			node->setFlag(TN_ERODE);
 			break;
+		case ID_GULLIES:
+			node->setFlag(TN_GULLIES);
+			break;
 		case ID_GLOSS:
 			node->setFlag(TN_GLOSS);
 			break;
@@ -1126,6 +1138,7 @@ TreeNode *UniverseModel::addToTree(TreeNode *parent, TreeNode *child, NodeIF *no
 	case TN_HARDNESS:
 	case TN_SNOW:
 	case TN_ERODE:
+	case TN_GULLIES:
 	case TN_GLOSS:
 	case TN_BASE:
 	case TN_WATER:
