@@ -21,6 +21,7 @@ enum {
     ID_GFUNCT_SPC_SLDR,    ID_GFUNCT_SPC_TEXT,
     ID_GFUNCT_SKEW_SLDR,   ID_GFUNCT_SKEW_TEXT,
     ID_GFUNCT_SCALE_CHK,
+    ID_GFUNCT_FAST_CHK,
 };
 
 class VtxGulliesFunct : public VtxFunctMgr
@@ -31,9 +32,11 @@ class VtxGulliesFunct : public VtxFunctMgr
 
     bool m_enabled;   // the dialog's "Enabled" checkbox (DISABLE option)
     wxCheckBox *m_scale;   // SCALE option: depth relative to cell size
+    wxCheckBox *m_fast;    // FAST option: cheaper slope samples
 
     void setDepthRange();
     void OnScaleEvent(wxCommandEvent& event){ setDepthRange(); getFunction();}
+    void OnFastEvent(wxCommandEvent& event){ getFunction();}
 
 public:
     ExprSliderCtrl *ScaleSlider;

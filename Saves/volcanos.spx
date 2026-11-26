@@ -1,37 +1,36 @@
 Scene() {
 	View{
 		view=SURFACE;
-		phi=30.2704;
-		theta=30.1479;
-		height=517.267 ft;
+		phi=30.2703;
+		theta=30.1522;
+		height=1537.64 ft;
 		gndlvl=2991.62 ft;
 		time=3185.02;
 		vstride=0.02;
-		hstride=2;
+		hstride=1;
 		astride=1;
 		zoom=0.005;
 		minh=5.68182e-10;
 		minr=0.00500057;
 		heading=178;
-		tilt=-15;
+		tilt=-13;
 		fov=35;
 		gstride=586570;
 		viewobj=Galaxy.1.System.1.Planet.1;
 	}
+	View{
+		height=1287.43 ft;
+		tilt=-10;
+		radius=0.00500081;
+	}
 	Galaxy(10000) {
+		color.clusters=Color(0.78,0.83,0.96);
+		galaxy.type=1;
 		origin=Point(2000,0,0);
-		noise.expr=noise(GRADIENT|NLOD,2,7,1,0.2)+0.1*noise(GRADIENT|NLOD,14,5,0.5);
-		color.expr=1*DENSITY;
-		color.list=Colors(
-			Color(0.50,0.00,0.25),
-			Color(0.00,0.00,1.00),
-			Color(0.00,0.72,1.00),
-			Color(0.50,1.00,1.00),
-			Color(1.00,0.27,0.00),
-			Color(1.00,0.70,0.20),
-			Color(1.00,1.00,0.40),
-			Color(1.00,1.00,0.70)
-			);
+		dust.expr=noise(GRADIENT,2,6,0.5,0.5,2);
+		milkyway.expr=noise(GRADIENT,2,5,0.5,0.5,2);
+		nursery.expr=noise(GRADIENT,2,3,0.5,0.5,2);
+		arms.expr=noise(GRADIENT,0,3,0.5,0.5,2);
 		System(1) {
 			Star(0.3,0) {
 				color=Color(1,1,0.89);
@@ -72,7 +71,7 @@ Scene() {
 				bands("lava",BLEND|DECAL|NORM|REPLACE,128,0.42222,0.77778,Color(0.18,0.18,0.204),Color(0.094,0.094,0.094),
 					Color(0.58,0.024,0.024));
 				Surface{
-					terrain=fog(1.5*noise(GRADIENT|NABS|SQR|UNS,8.8,3.9,0.61,0.2,2.1,0.7,1,0,0,1e-06))
+					terrain=gullies(SCALE,10,4,1,2,1,0.25,2,0,1,1,0,0)fog(1.5*noise(GRADIENT|NABS|SQR|UNS,8.8,3.9,0.61,0.2,2.1,0.7,1,0,0,1e-06))
 							Z(0.5*craters(ID1,2,0.002,0.25,1,1,1,0.755,0.717,5,0.1,0.2,0,0,0,0.434,0.9))+
 							Texture("lava",BORDER|TEX,25267.6,0.38096,1,-2.94336,2,2,1,0,0,0,0.66668,-0.25)+
 							Texture("deep_fire",BUMP|TEX,3411.05,-1.84904,1.05556,0,7.33984,2.28304,1,0,0,0,0,0)+
@@ -95,7 +94,6 @@ Scene() {
 				}
 				Clouds(0.00505772) {
 					ambient=Color(1,1,1,0.61);
-					crot=1;
 					diffuse=Color(1,1,1,0.42);
 					name="Clouds2D-1";
 					resolution=4;
@@ -103,23 +101,23 @@ Scene() {
 						terrain=Color(1,1,1,noise(GRADIENT|FS,4.4,9,1,0.5,2,1,0,0,-2));
 					}
 				}
-				Clouds(0.00505587) {
-					ambient=Color(1,1,1,0.6);
-					cmax=1.54096;
-					crot=1;
-					diffuse=Color(1,1,1,0.28);
-					diffusion=0.96104;
-					emission=Color(1,1,1,0.04);
-					hscale=0.05;
-					name="Clouds3D-1";
-					num_sprites=1.57372;
-					resolution=4;
+				Clouds(0.00500824) {
+					ambient=Color(1,1,1,0.1);
+					diffusion=2;
+					name="Stormy";
+					resolution=8;
 					rot_phase=61.02;
-					shine=77.7857;
-					specular=Color(1,1,1,0);
+					shine=0.25;
+					specular=Color(1,1,1,0.31);
+					vol_coverage=-0.875;
+					vol_freq=0.411808;
+					vol_htvar=2.8125;
+					vol_hvar=1;
+					vol_mode=1;
+					vol_sigma=0.47582;
+					vol_top=5.95693;
 					Surface{
-						terrain=clouds(HT,-0.2*HT*(1-0.1*noise(GRADIENT|NABS|SQR,9,4,0.1,0.6)),2+60*HT)
-								Z(0.2*noise(GRADIENT|SQR,5,12,0.6,0.5,2,1,1,0,0.1))+Color(1+4*HT,RED,RED,1);
+						terrain=Z(noise(SIMPLEX|FS|NLOD|SCALE|SQR|TA|UNS,5,8.5,1,0.329,2.172,0.548,1,0,0,1e-05))+Color(1,1,1,1);
 					}
 				}
 			}

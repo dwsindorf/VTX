@@ -1,9 +1,12 @@
 Scene() {
+	spikes.amount=0.19048;
+	spikes.length=2.28574;
+	spikes.rays=8;
 	View{
 		view=SURFACE;
 		phi=20.2808;
 		theta=16.9699;
-		height=5353.09 ft;
+		height=10845.4 ft;
 		gndlvl=1290.67 ft;
 		time=22962.4;
 		vstride=0.02;
@@ -11,29 +14,73 @@ Scene() {
 		astride=1;
 		zoom=0.001;
 		minh=5.68182e-10;
-		minr=0.00100025;
 		heading=-1;
-		tilt=-2;
+		tilt=-1;
 		angle=5;
 		fov=35;
 		gstride=586570;
 		viewobj=Galaxy.1.System.1.Planet.1.Moon.1;
 	}
+	View{
+		height=18974.3 ft;
+		minr=0.00100025;
+		radius=0.00100384;
+	}
+	View{
+		height=20142.3 ft;
+		heading=-9;
+		tilt=0;
+		radius=0.00100406;
+	}
 	Galaxy(20000) {
+		arms.ampl=2.04138;
+		arms.lift=1.01026;
+		arms.stretch=0.103321;
+		arms.warp=0.033652;
+		arms.waves=2.33101;
+		arms.width=0.28145;
+		center.bias=0.960236;
+		center.radius=0.205329;
+		color.arms=Color(0.47,0.5,1);
+		color.clusters=Color(0.13,0.16,0.95);
+		color.core=Color(0.97,0.82,0.63,0.58);
+		color.disk=Color(0.78,0.99,0.98,0.49);
+		color.dust=Color(0.62,0.32,0,0.02);
+		color.nursery=Color(0.97,0.52,0);
+		compression=0.646442;
+		density=1.39425;
+		dust.lit=0.47943;
+		dust.spread=0.444783;
+		far.density=5;
+		far.distance=1.17314e+10;
+		far.random=1.71623;
+		far.size=0.5;
+		galaxy.type=1;
+		gaps.density=1.34007;
+		gaps.stretch=0;
+		gradient=4.46448;
+		milkyway.ampl=2.1636;
+		name="Spiral6";
+		near.size=3;
+		noise.amplitude=0.994459;
+		noise.cutoff=0.149259;
+		nova.density=0.0394832;
+		nova.size=1.18295;
+		nursery.ampl=0.928453;
 		origin=Point(4000,0,0);
-		noise.expr=noise(GRADIENT|NLOD,2,7,1,0.2)+0.1*noise(GRADIENT|NLOD,14,5,0.5);
-		color.expr=1*DENSITY;
-		color.list=Colors(
-			Color(0.50,0.00,0.25),
-			Color(0.00,0.00,1.00),
-			Color(0.00,0.72,1.00),
-			Color(0.50,1.00,1.00),
-			Color(1.00,0.27,0.00),
-			Color(1.00,0.70,0.20),
-			Color(1.00,1.00,0.40),
-			Color(1.00,1.00,0.70)
-			);
+		rseed=0.636572;
+		sky.band=0.402684;
+		sky.stars=50;
+		twist.radius=2.30716;
+		twist.rotation=1.60667;
+		variability=2.47583;
+		young.inner=0.401118;
+		dust.expr=noise(SIMPLEX|NABS|NLOD,1.812,3.005,1,0.5126,2.1,0.993,2,0,-0.239,1e-06);
+		milkyway.expr=noise(GRADIENT,0.003834,5,0.5,0.5,2,0.955,2,0,0,1e-06);
+		nursery.expr=noise(GRADIENT|NABS,3.257,5.362,0.5,0.5,2,1,4,0,0,1e-06);
+		arms.expr=noise(VORONOI|NABS,-0.1094,5.753,1,0.2287,2,1,2,0,0,1e-06);
 		System(1) {
+			origin=Point(6000,0,0);
 			Star(1,0) {
 				diffuse=Color(1,1,1);
 				emission=Color(1,0.99,0.8);
@@ -48,7 +95,6 @@ Scene() {
 				day=1;
 				diffuse=Color(1,1,1,0.54);
 				emission=Color(1,1,1,0.05);
-				ocean.auto=1;
 				rot_phase=65.916;
 				shadow=Color(0,0,0,0.43);
 				specular=Color(1,1,1,0.05);
@@ -66,7 +112,7 @@ Scene() {
 					emission=Color(1,1,1,0.92);
 					specular=Color(1,1,1,0.8);
 					rcolor1=Color(0.5,0.5,0.8,0.7);
-					bands("saturn-ring",ACHNL|NORM|REFLECT,128,0,0.45162,Color(0.129,0.094,0.094,0.451),Color(0.541,0.475,0.435),
+					bands("saturn-ring",ACHNL|BLEND|DECAL|NORM|REFLECT|REPLACE,128,0,0.45162,Color(0.129,0.094,0.094,0.451),Color(0.541,0.475,0.435),
 						Color(0.576,0.514,0.455),
 						Color(0.573,0.506,0.467),
 						Color(0.204,0.141,0.106,0.369),
@@ -104,14 +150,15 @@ Scene() {
 						m1=noise(GRADIENT|UNS,1,5,0.47,0.4,2)+0.71;
 						m2=0.5*noise(GRADIENT|NABS|NEG|SQR,8,16,0.2,0.5);
 						terrain=fog(1-1.2*noise(GRADIENT|UNS,8,3,1))
-								ocean(0.05*noise(GRADIENT|NABS|NLOD|SCALE|SQR,12.5,2,0.33,0.5,2.1,1,1,0,0))
-								Z(m2+craters(3,0.1,0.25,1,0.8,1,0.3))+Color(0.75+noise(GRADIENT|UNS,2,5,1,0.5,2,1,1,0,0),RED,RED,1)+
+								ocean(noise(GRADIENT|NLOD|SCALE,18,2,1,0.8,2.03,1,1,0,0,1e-06)+noise(GRADIENT|NABS|NLOD|SCALE,21,3,0.97,0.5,2,0.02,1.01,0,0,1e-06),noise(GRADIENT|NABS|SCALE|SQR,15.2,8.6,0.1,0.4,1.84,0.73,-0.3,0,0.001,0))
+								gullies(SCALE|FAST,10,4,1,1.5,1,0.25,2,0.5,1,1,0,0)Z(m2+craters(3,0.1,0.25,1,0.8,1,0.3))+Color(0.75+noise(GRADIENT|UNS,2,5,1,0.5,2,1,1,0,0),RED,RED,1)+
 								Texture("Shist1",BORDER|BUMP|NORM|RANDOMIZE|TEX,537.269,1.11104,2,0,7.66672,2,0.43056,0,0,0,0,0);
 					}
 					Sky(0.00103) {
 						color=Color(0.4,0.8,1,0.6);
 						day=11;
-						haze.color=Color(1,1,0.71,0.45);
+						haze.color=Color(1,1,0.71);
+						haze.grad=0.79452;
 						haze.height=0.6;
 						haze.max=13.573 miles;
 						haze.min=0.0189 miles;

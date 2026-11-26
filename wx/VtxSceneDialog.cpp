@@ -884,7 +884,18 @@ void VtxSceneDialog::replaceSelected(NodeIF *newobj){
     // note: replaceNode return semantics vary by class:
     // object nodes return the detached old node, terrain nodes (TNmap,
     // TNlayer) keep 'this' in the tree and return it - so track both
-    NodeIF *keep=oldobj->replaceNode(newobj);
+    // a top level object (no parent, e.g. a galaxy with no Universe above
+    // it) is replaced in the scene's object list: its replaceNode() can't
+    // (no parent), and the old object is deleted below
+    NodeIF *keep;
+    if(is_object && !oldobj->getParent())
+    	keep=TheScene->replaceObject(oldobj,newobj);
+    else
+    	keep=oldobj->replaceNode(newobj);
+    if(is_object && !keep){        // not replaced: don't delete what's in use
+    	TheScene->model->setActionMode(Model::IDLE);
+    	return;
+    }
     if(keepview)
     	TheScene->selobj=TheScene->viewobj;
     NodeIF *sel=is_object?newobj:keep;

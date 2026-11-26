@@ -75,7 +75,8 @@ static LongSym nopts[]={
 	{"V2",		    V2},
 	{"V4",		    V4},
 	{"VR",		    VR},
-	{"DISABLE",	    DISABLE}
+	{"DISABLE",	    DISABLE},
+	{"FAST",	    FAST}
 };
 NameList<LongSym*> NOpts(nopts,sizeof(nopts)/sizeof(LongSym));
 

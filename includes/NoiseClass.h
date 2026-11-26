@@ -87,6 +87,9 @@ enum {		// NTypes
 	SIMPLEX  = 0x00000300,
 	NTYPES   = 0x00000300,
 
+	FAST     = 0x00000800, // gullies: cheaper slope samples (crater noise
+	                       // skipped); a free bit, outside NOPTS
+
 	UNS      = 0x00001000,
 	SQR      = 0x00002000,
 	NEG      = 0x00004000,

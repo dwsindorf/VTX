@@ -317,7 +317,11 @@ bool Crater::set_terrain(PlacementMgr &pmgr)
 	r=d;
 	double phid=0.5*PERM(hid);	  // 0-16k
 	double fr=0.25*lerp(d,thresh*mgr.noise_bias_min,thresh,mgr.noise_bias,1);
-	if(mgr.noise_radial>0){
+	// the slope samples of gullies(FAST,...) skip both noises: the gullies
+	// then follow the crater's plain shape (gullies_slope_pass, Erode.cpp)
+	extern int gullies_slope_pass;
+	bool do_radial=mgr.noise_radial>0 && !gullies_slope_pass;
+	if(do_radial){
 		SPUSH;
 		Point4D np=(mgr.mpt-center)*((d+0.25)/radius);
 		np=np+phid;
@@ -331,7 +335,7 @@ bool Crater::set_terrain(PlacementMgr &pmgr)
 		if(!mgr.noise_vertical)
 			CurrentScope->revaluate();
 	}
-	if(mgr.noise_vertical>0){
+	if(mgr.noise_vertical>0 && !gullies_slope_pass){
 		SPUSH;
 		Point4D np;
 		np=np+phid;
@@ -344,7 +348,7 @@ bool Crater::set_terrain(PlacementMgr &pmgr)
 		    np.w=0;
 
 		TheNoise.push(np);
-		if(!mgr.noise_radial)
+		if(!do_radial)
 			CurrentScope->revaluate();
 		mgr.vnoise->eval();
 		vn=fr*mgr.noise_vertical*S0.s;

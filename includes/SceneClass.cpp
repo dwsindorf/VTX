@@ -682,9 +682,34 @@ NodeIF *Scene::removeChild(NodeIF *c){
 //-------------------------------------------------------------
 NodeIF *Scene::replaceChild(NodeIF *c,NodeIF *n){
   Object3D *obj=objects->list[0];  // get first (only) object
+  if(obj==(Object3D*)c)            // the top object itself (no parent)
+	  return replaceObject(c,n);
   if(obj)
 	  return obj->replaceChild(c,n);
   return 0;
+}
+
+//-------------------------------------------------------------
+// Scene::replaceObject() replace a top level object: one with no parent,
+// e.g. a Galaxy in a scene saved without a Universe around it. Its
+// replaceNode() does nothing (no parent to ask), so without this the old
+// object stayed in the scene and was then deleted by the caller.
+// A galaxy replaced by a galaxy keeps its nebulae and systems, as in a
+// Universe (Universe::moveGalaxyContents).
+//-------------------------------------------------------------
+NodeIF *Scene::replaceObject(NodeIF *c,NodeIF *n){
+	if(!objects->list.replace((Object3D*)c,(Object3D*)n))
+		return 0;
+	Orbital *o=(Orbital*)c, *m=(Orbital*)n;
+	m->setOrbitFrom(o);
+	Universe::moveGalaxyContents(c,n);
+	m->setParent(0);
+	m->exprs.parent=&exprs;
+	if(viewobj==(ObjectNode*)c){
+		viewobj=(ObjectNode*)n;
+		selobj=viewobj;
+	}
+	return n;
 }
 
 //-------------------------------------------------------------

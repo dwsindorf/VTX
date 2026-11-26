@@ -1541,9 +1541,26 @@ NodeIF *Universe::addAfter(NodeIF *b,NodeIF *c){
 
 NodeIF *Universe::replaceChild(NodeIF *c,NodeIF *n){
 	((Orbital*)n)->setOrbitFrom((Orbital*)c);
-	// a galaxy replaced by a galaxy: the new one gets the old one's nebulae
-	// and systems, in order (each taken out of the old one directly, not by
-	// its removeChild(), which moves the view off a system it takes out)
+	((Orbital*)n)->exprs.parent=&exprs;
+	moveGalaxyContents(c,n);
+	if(c->hasChild(TheScene->viewobj)){
+		Orbital * m=(Orbital *)c;
+		m->children.remove(TheScene->viewobj);
+		n->addChild(TheScene->viewobj);
+	}
+	Orbital *m=(Orbital*)Orbital::replaceChild(c,n);
+	cout<<"Universe::replaceChild"<<endl;
+	return m;
+}
+
+//-------------------------------------------------------------
+// Universe::moveGalaxyContents() a galaxy replaced by a galaxy (in a
+// Universe, or at the top of a scene without one: Scene::replaceObject):
+// the new one gets the old one's nebulae and systems, in order (each taken
+// out of the old one directly, not by its removeChild(), which moves the
+// view off a system it takes out). Does nothing for other objects.
+//-------------------------------------------------------------
+void Universe::moveGalaxyContents(NodeIF *c,NodeIF *n){
 	if(c->typeValue()==ID_GALAXY && n->typeValue()==ID_GALAXY){
 		Galaxy *o=(Galaxy*)c,*g=(Galaxy*)n;
 		g->tilt=o->tilt; // (its orientation: the view and the systems stay put)
@@ -1567,18 +1584,13 @@ NodeIF *Universe::replaceChild(NodeIF *c,NodeIF *n){
 		while((obj=keep++)){
 			o->children.remove(obj);
 			obj->setParent(g);
+			// its variables look up through the galaxy's (the old one is
+			// deleted after the replace: saving then crashed)
+			((Orbital*)obj)->exprs.parent=&g->exprs;
 			g->placeChild(obj);
 		}
-		cout<<"Universe::replaceChild moved "<<keep.size<<" nebulae and systems"<<endl;
+		cout<<"moveGalaxyContents: moved "<<keep.size<<" nebulae and systems"<<endl;
 	}
-	if(c->hasChild(TheScene->viewobj)){
-		Orbital * m=(Orbital *)c;
-		m->children.remove(TheScene->viewobj);
-		n->addChild(TheScene->viewobj);
-	}
-	Orbital *m=(Orbital*)Orbital::replaceChild(c,n);
-	cout<<"Universe::replaceChild"<<endl;
-	return m;
 }
 
 //************************************************************

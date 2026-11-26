@@ -25,6 +25,7 @@ SET_SLIDER_EVENTS(GFUNCT_BAL,    VtxGulliesFunct, Balance)
 SET_SLIDER_EVENTS(GFUNCT_SPC,    VtxGulliesFunct, Spacing)
 SET_SLIDER_EVENTS(GFUNCT_SKEW,   VtxGulliesFunct, Skew)
 EVT_CHECKBOX(ID_GFUNCT_SCALE_CHK, VtxGulliesFunct::OnScaleEvent)
+EVT_CHECKBOX(ID_GFUNCT_FAST_CHK, VtxGulliesFunct::OnFastEvent)
 END_EVENT_TABLE()
 
 // defaults (as TNgullies::eval)
@@ -37,7 +38,7 @@ VtxGulliesFunct::VtxGulliesFunct(wxWindow* parent, wxWindowID id,
     ScaleSlider=OrdersSlider=DepthSlider=SlopeSlider=0;
     BranchSlider=GainSlider=LacSlider=BiasSlider=ShapeSlider=BalanceSlider=SpacingSlider=SkewSlider=0;
     m_enabled=true;
-    m_scale=0;
+    m_scale=m_fast=0;
     Create(parent, id, pos, size, style, name);
 }
 
@@ -138,7 +139,15 @@ void VtxGulliesFunct::AddControlsTab(wxWindow *panel)
     m_scale->SetToolTip("Depth relative to the gully size (1: a tenth of a cell\n"
         "across), so the same Depth looks the same at any Start and\n"
         "Bias and Density don't change with Depth (as noise Scale)");
-    gully_box->Add(m_scale, 0, wxALIGN_LEFT|wxALL, 4);
+    m_fast = new wxCheckBox(panel, ID_GFUNCT_FAST_CHK, "Fast");
+    m_fast->SetToolTip("Faster builds over craters (up to 3x): the slope that steers\n"
+        "the gullies ignores the craters' noise, so they follow each\n"
+        "crater's plain shape. On strongly noisy craters the gullies\n"
+        "run differently (the cut terrain keeps its noise)");
+    wxBoxSizer *row7 = new wxBoxSizer(wxHORIZONTAL);
+    row7->Add(m_scale, 0, wxALIGN_LEFT|wxALL, 4);
+    row7->Add(m_fast, 0, wxALIGN_LEFT|wxALL, 4);
+    gully_box->Add(row7, 0, wxALIGN_LEFT|wxALL, 0);
     boxSizer->Add(gully_box, 0, wxALIGN_LEFT|wxALL, 0);
 }
 
@@ -148,6 +157,7 @@ void VtxGulliesFunct::setFunction(wxString f)
     if (!tc) return;
     m_enabled = tc->isEnabled();
     m_scale->SetValue((tc->options & SCALE)!=0);
+    m_fast->SetValue((tc->options & FAST)!=0);
     setDepthRange();
     TNarg &args = *((TNarg*)tc->left);
     ExprSliderCtrl *s[12]={ScaleSlider,OrdersSlider,DepthSlider,SlopeSlider,
@@ -170,8 +180,11 @@ void VtxGulliesFunct::setDepthRange()
 void VtxGulliesFunct::getFunction()
 {
     wxString s = "gullies(";
-    if (!m_enabled) s += m_scale->GetValue() ? "DISABLE|SCALE," : "DISABLE,";
-    else if (m_scale->GetValue()) s += "SCALE,";
+    wxString opts;
+    if (!m_enabled) opts += "DISABLE|";
+    if (m_scale->GetValue()) opts += "SCALE|";
+    if (m_fast->GetValue()) opts += "FAST|";
+    if (!opts.IsEmpty()) s += opts.Left(opts.Length()-1) + ",";
     s += ScaleSlider->getText()  + ",";
     s += OrdersSlider->getText() + ",";
     s += DepthSlider->getText()  + ",";

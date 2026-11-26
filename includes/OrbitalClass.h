@@ -182,6 +182,7 @@ public:
 	NodeIF *addChild(NodeIF *);
 	NodeIF *addAfter(NodeIF *,NodeIF *);
 	NodeIF *replaceChild(NodeIF *c,NodeIF *n);
+	static void moveGalaxyContents(NodeIF *c,NodeIF *n);
 
 	void save(FILE *);
 };

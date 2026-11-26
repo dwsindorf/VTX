@@ -488,6 +488,10 @@ void TNerode::buildImage(){
 //              lean one way, valley floors stay cut (1: as then;
 //              negative: the opposite lean)                           0
 //
+// Options (first argument, joined with |): SCALE (depth relative to the
+// cell size, above), FAST (cheaper slope samples: craters' noise skipped
+// there, see gullies_slope_pass), DISABLE (off).
+//
 // Terrain heights only (CPU); expr passes through in shader passes.
 //************************************************************
 TNgullies::TNgullies(int t, TNode *l, TNode *r) : TNfunc(l,r)
@@ -512,10 +516,17 @@ void TNgullies::propertyString(char *s)
 	sprintf(s+strlen(s),"%s(",typeName());
 	// the enabled flag (the scene tree's Enable item or the function
 	// editor's checkbox) is saved as DISABLE
+	char opts[64]="";
 	if(!isEnabled())
-		strcat(s,(options & SCALE)?"DISABLE|SCALE,":"DISABLE,");
-	else if(options & SCALE)
-		strcat(s,"SCALE,");
+		strcat(opts,"DISABLE|");
+	if(options & SCALE)
+		strcat(opts,"SCALE|");
+	if(options & FAST)
+		strcat(opts,"FAST|");
+	if(opts[0]){
+		opts[strlen(opts)-1]=',';    // last '|' -> ','
+		strcat(s,opts);
+	}
 	TNarg *arg=(TNarg*)left;
 	while(arg){
 		arg->valueString(s);
@@ -539,6 +550,15 @@ void TNgullies::applyExpr()
 	if(right)
 		right->applyExpr();
 }
+
+// Set while gullies with the FAST option evaluates its input at the 4
+// slope samples. Those only steer the gullies, so costly detail can be
+// skipped there: craters skip their radial and vertical noise (~70% of
+// their cost: up to 3x faster builds; Crater::set_terrain). The point
+// itself is always evaluated in full, so the terrain that gets cut keeps
+// its detail, but the gullies follow the crater's plain shape, which
+// visibly changes them on strongly noisy craters (so it's an option).
+int gullies_slope_pass=0;
 
 // 3 random offsets in -0.5..0.5 for an integer cell
 static void gully_jitter(int i, int j, int k, double *r)
@@ -641,6 +661,7 @@ void TNgullies::eval()
 		   atten=a[5], lac=a[6], bias=a[7], shape=a[8], balance=a[9],
 		   spacing=clamp(a[10],0,1), skew=a[11];
 	if(lac<1.01) lac=1.01;
+	bool fast=(options & FAST)!=0;   // cheaper slope samples (see above)
 	// amplitude of each octave relative to the one before (as TNnoise H)
 	double gain=pow(lac,-atten);
 
@@ -700,15 +721,34 @@ void TNgullies::eval()
 		}
 		TheNoise.push(q4);
 		SPUSH;
+		int slope_pass=gullies_slope_pass;
+		if(fast)
+			gullies_slope_pass=1;
 		right->eval();
+		gullies_slope_pass=slope_pass;
 		z[i]=S0.pvalid()?S0.p.z:S0.s;
 		SPOP;
 		TheNoise.pop();
 		Theta=th0;
 		Phi=ph0;
 	}
+	// skew compares the samples with the center, so with FAST that needs
+	// the same detail as them (with the craters' noise, the noise would read
+	// as curvature): one more sample, at the point itself
+	double zc=0;
+	if(fast && skew!=0 && depth>0 && orders>0){
+		SPUSH;
+		int slope_pass=gullies_slope_pass;
+		gullies_slope_pass=1;
+		right->eval();
+		gullies_slope_pass=slope_pass;
+		zc=S0.pvalid()?S0.p.z:S0.s;
+		SPOP;
+	}
 	right->eval();   // last, so S0 and Td are those of the point itself
 	double base=S0.pvalid()?S0.p.z:S0.s;
+	if(!fast)
+		zc=base;
 	if(depth<=0 || orders<=0)
 		return;
 
@@ -727,7 +767,7 @@ void TNgullies::eval()
 	// the full nudge, which is what keeps them cut.
 	if(skew!=0){
 		double gl=g.length();
-		double cv[2]={z[0]+z[2]-2*base, z[1]+z[3]-2*base};
+		double cv[2]={z[0]+z[2]-2*zc, z[1]+z[3]-2*zc};
 		for(int i=0;i<2;i++){
 			double n=cv[i]*(skew/h);
 			if(cv[i]<0 && gl+fabs(n)>0)

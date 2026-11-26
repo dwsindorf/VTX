@@ -24,6 +24,7 @@ enum {
     ID_GTABS_SPC_SLDR,    ID_GTABS_SPC_TEXT,
     ID_GTABS_SKEW_SLDR,   ID_GTABS_SKEW_TEXT,
     ID_GTABS_SCALE_CHK,
+    ID_GTABS_FAST_CHK,
 };
 
 class VtxGulliesTabs : public VtxTabsMgr
@@ -34,6 +35,7 @@ class VtxGulliesTabs : public VtxTabsMgr
     void setDepthRange();
 
     wxCheckBox *m_scale;   // SCALE option: depth relative to cell size
+    wxCheckBox *m_fast;    // FAST option: cheaper slope samples
 
 public:
     ExprSliderCtrl *ScaleSlider;
@@ -69,6 +71,7 @@ public:
     void setObjAttributes() override;
 
     void OnScaleEvent(wxCommandEvent&) { setDepthRange(); setObjAttributes(); }
+    void OnFastEvent(wxCommandEvent&) { setObjAttributes(); }
 
     DEFINE_SLIDER_EVENTS(Scale)
     DEFINE_SLIDER_EVENTS(Orders)
