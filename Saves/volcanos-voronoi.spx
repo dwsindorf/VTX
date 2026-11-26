@@ -1,0 +1,146 @@
+Scene() {
+	View{
+		view=SURFACE;
+		phi=-30.791;
+		theta=350.949;
+		height=13131.5 ft;
+		gndlvl=8496.55 ft;
+		time=65589.8;
+		vstride=1;
+		hstride=1;
+		astride=1;
+		zoom=1;
+		minh=9.4697e-10;
+		heading=-69;
+		tilt=-17;
+		angle=6;
+		fov=35;
+		gstride=586570;
+		viewobj=Universe.1.Galaxy.1.System.1.Planet.1;
+	}
+	View{
+		phi=-30.8042;
+		theta=350.954;
+		height=9567.33 ft;
+		tilt=-16;
+		angle=5;
+	}
+	View{
+		height=22601.1 ft;
+		heading=-67;
+	}
+	View{
+		height=22373.8 ft;
+	}
+	View{
+		height=17.6816 miles;
+		tilt=-45;
+		angle=4;
+	}
+	View{
+		phi=-30.8001;
+		theta=350.952;
+		heading=-69;
+	}
+	View{
+		heading=-67;
+	}
+	View{
+		height=26895.1 ft;
+		tilt=-22;
+	}
+	View{
+		tilt=-26;
+		vstride=0.02;
+		zoom=0.004;
+		minh=5.68182e-10;
+		radius=0.0040067;
+	}
+	View{
+		height=16553.1 ft;
+		tilt=-21;
+		minr=0.00400161;
+		radius=0.00400474;
+	}
+	View{
+		tilt=-27;
+		angle=6;
+	}
+	View{
+		height=9859.25 ft;
+		tilt=-18;
+		angle=5;
+		radius=0.00400348;
+	}
+	Universe {
+		Galaxy(20000) {
+			color.clusters=Color(0.78,0.83,0.96);
+			galaxy.type=1;
+			name="Uncharted";
+			dust.expr=noise(GRADIENT,2,6,0.5,0.5,2);
+			milkyway.expr=noise(GRADIENT,2,5,0.5,0.5,2);
+			nursery.expr=noise(GRADIENT,2,3,0.5,0.5,2);
+			arms.expr=noise(GRADIENT,0,3,0.5,0.5,2);
+			System(1000) {
+				Star(0.5,0) {
+					diffuse=Color(1,1,1);
+					emission=Color(1,1,1);
+					shadow=Color(0,0,0);
+					specular=Color(1,1,1);
+					symmetry=0.95;
+					temperature=6000;
+					light=Color(1,1,1);
+					Corona(4) {
+						color1=Color(1,1,1,0.95);
+						color2=Color(0,0,0);
+					}
+				}
+				Planet(0.004,100) {
+					ambient=Color(1,1,1,0.05);
+					day=24;
+					rot_phase=58.068;
+					shadow=Color(0,0,0,0.4);
+					shine=6.24298;
+					specular=Color(1,1,1,0.07);
+					year=100;
+					haze.height=0.66;
+					haze.value=0.4;
+					image("cracks2",BLEND|DECAL|INVT|REPLACE,256,256,noise(GRADIENT|NABS|SQR,1,5,0.3)+0.5*craters(ID1,2,1.3,0.9,0.9,0.9,1,1,1,0.9,0.5,0.75,0.5,0.2));
+					bands("mercury",ACHNL|BLEND|CLAMP|DECAL|REPLACE,64,0.35186,0.31482,Color(1,0.502,0.251,0.314),Color(0.875,0.875,0.875),
+						Color(0.502,0.502,0.502),
+						Color(0.063,0.063,0.063),
+						Color(0.502,0.502,0.502));
+					Surface{
+						terrain=gullies(SCALE,9,6,1,3,0.5,0.5,2,0.5,4,1,1,1)Z(noise(VORONOI|NABS|NEG,7.5,8,0,1,2.1,1,0,1,-0.94,1e-06)+craters(1,0.0005,0.2,1,1,0.8,1,1,4,0,0.1,0,0,0,0.5,0))+
+								Texture("mercury",BORDER|LINEAR|RANDOMIZE|TEX,0.5,2,2,1.17464,1,1,1,0,0,0.71428,0.1,-0.4)+
+								Texture("cracks2",BUMP,26875.4,-0.1,1,0.2264,10,2.78464,1,0,0,0,0,0)+
+								Texture("Shist1",BUMP,16384,-1.69808,1,0,4.16992,1.90568,1,0)+
+								Texture("DirtPebbles",BUMP|TEX,331696,-1.32072,1,0,6.43408,2.13208,1,0);
+					}
+					Sky(0.00419081) {
+						color=Color(0,0.58,0.89);
+						day=24;
+						density=0;
+						haze.color=Color(1,1,0.88);
+						haze.grad=0.95;
+						haze.height=0.52;
+						haze.max=18.9583 miles;
+						haze.value=1;
+						resolution=4;
+						shine=0.217207;
+						specular=Color(1,1,1);
+						year=100;
+					}
+					Clouds(0.00407746) {
+						emission=Color(1,1,1,0.3);
+						resolution=16;
+						specular=Color(1,1,1);
+						Surface{
+							terrain=Color(1,1,1,noise(GRADIENT|FS,3,9,1,0.5,2));
+						}
+					}
+				}
+			}
+		}
+	}
+}
