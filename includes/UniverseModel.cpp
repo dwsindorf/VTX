@@ -151,9 +151,7 @@ int UniverseModel::setPrototype(NodeIF *parent, NodeIF *child)
 		((Moon*)child)->orbit_phase=360*Rand();
 		break;
 	case TN_RING:
-		((Ring*)child)->width=0.5*psize*(1+0.25*(Rand()-0.5));
-		((Ring*)child)->inner_radius=1.20*psize*(1+0.25*Rand());
-		((Ring*)child)->set_geometry();
+		((Ring*)child)->setDefaultSize(psize);
 		break;
 	}
 	if(child && !dropping()){
@@ -869,7 +867,10 @@ void UniverseModel::setType(NodeIF *node)
 	TerrainData td;
 	int type=node->typeValue();
   	int compflag=0;
-  	int rflags=node->getFlag(RND_FLAGS);
+	// keeps the random flags and NODE_INVAL: building the tree mustn't mark
+	// an object valid that still needs its rebuild (a replaced ring lost its
+	// new size's map that way: replaceSelected rebuilds the tree first)
+  	int rflags=node->getFlag(RND_FLAGS|NODE_INVAL);
     node->clrAllFlags();
     node->setFlag(rflags);
 	switch(node->typeClass()){

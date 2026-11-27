@@ -13819,13 +13819,54 @@ NodeIF *Ring::getInstance(){
 }
 
 //-------------------------------------------------------------
+// Ring::getInstance(prev,type) a generated ring replacing prev: sized to
+// prev's planet. (newInstance() starts from the prototype, whose radius
+// and width are absolute (Ring(1.5,0.2)), while the Ring tab shows them
+// in planet radii; a replace doesn't go through setPrototype(), which
+// sizes an added ring, so a generated replacement came out at 1.5 and
+// 0.2 planet units)
+//-------------------------------------------------------------
+NodeIF *Ring::getInstance(NodeIF *prev,int type){
+	Ring *ring=newInstance();
+	NodeIF *p=prev?prev->getParent():0;
+	if(p && (p->typeClass()&ID_OBJECT))
+		ring->setDefaultSize(((Object3D*)p)->size);
+	return ring;
+}
+
+//-------------------------------------------------------------
+// Ring::setDefaultSize() default radius and width for a new ring, about
+// one planet radius each (the Ring tab's Radius and Width ~1)
+//-------------------------------------------------------------
+void Ring::setDefaultSize(double psize){
+	inner_radius=psize*(1.0+0.2*Rand());
+	width=psize*(0.8+0.4*Rand());
+	set_geometry();
+	invalidate();   // the map was made with the old radius and width:
+	                // rebuild() makes a new one (set_geometry() can't)
+}
+
+//-------------------------------------------------------------
 // Ring::setInstance()  generate a random instance
 //-------------------------------------------------------------
 Ring *Ring::newInstance(){
 	Ring *ring;
 
 	ring=TheScene->getPrototype(0,TN_RING);
-	ring_id=lastn;
+	// the texture name "R<id>" must be new: rings with the same name share
+	// one image. (ring_id was lastn, a shared global that other code resets,
+	// so every generated ring got "R0" and the same texture)
+	{
+		char rname[32];
+		ring_id=(int)(100000*getRandValue());
+		for(int i=0;i<1000;i++){
+			sprintf(rname,"R%d",ring_id);
+			if(!images.imageInfo(rname))
+				break;
+			ring_id++;
+		}
+	}
+	lastn=ring_id;   // the colors below too (lastn may be left the same)
 	ring->setRseed(URAND(lastn++));
 
 	Color tc,mix;

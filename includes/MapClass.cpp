@@ -27,6 +27,9 @@ static bool debug_call_lists=false;
 // all in nodes that aren't visible (it may never settle: cells around the
 // visible ones flipping between hidden and normal size). Not used for a new
 // file or detail change
+// unconverged frames in a row before a map is accepted (Map::adapt): it
+// stops on the one after these. Low: at BEST a frame can take a minute
+#define ADAPT_RETRY_FRAMES 2
 #define ADAPT_VSTABLE 8
 #define ADAPT_VSIZE   0.15
 static int osc_hist[ADAPT_OSC_MAX+2][3];
@@ -297,6 +300,7 @@ Map::Map(double r)
 		init_flag=0;
 	}
 	TheMap=this;
+	retry_frames=0;
 	radius=r;
 	dmin=0;
 	dmax=0;
@@ -2132,6 +2136,26 @@ void Map::adapt()
 			idtest=true;
 			clr_vchecked();
 		}
+		// An unconverged map asks for another frame (need_adapt, then
+		// Adapt.more_cycles -> moved(), which re-runs this). Some maps never
+		// converge (e.g. at BEST in a large window: more cells than the
+		// cycle budget settles, without a repeating pattern for adapt_osc to
+		// catch), so that became an endless Adapting/Rendering loop that
+		// blocked saving an image. Allow ADAPT_RETRY_FRAMES such frames in a
+		// row, then accept the map as it is; a real change (eye moved,
+		// detail, render or file) starts the count again.
+		if(TheScene->changed_position() || TheScene->changed_detail()
+				|| TheScene->changed_render() || TheScene->changed_file())
+			retry_frames=0;
+		if(!converged){
+			if(++retry_frames>ADAPT_RETRY_FRAMES){
+				converged=1;
+				cout<<"Map::adapt: not converged after "<<ADAPT_RETRY_FRAMES
+					<<" frames, stopped ("<<object->name()<<")"<<endl;
+			}
+		}
+		else
+			retry_frames=0;
 		if(!converged)
 		    set_need_adapt();
 		else

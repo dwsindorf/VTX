@@ -6,7 +6,7 @@ Scene() {
 		view=SURFACE;
 		phi=20.2808;
 		theta=16.9699;
-		height=10845.4 ft;
+		height=20547.2 ft;
 		gndlvl=1290.67 ft;
 		time=22962.4;
 		vstride=0.02;
@@ -14,23 +14,12 @@ Scene() {
 		astride=1;
 		zoom=0.001;
 		minh=5.68182e-10;
-		heading=-1;
-		tilt=-1;
-		angle=5;
+		minr=0.00100025;
+		tilt=1;
+		angle=6;
 		fov=35;
 		gstride=586570;
 		viewobj=Galaxy.1.System.1.Planet.1.Moon.1;
-	}
-	View{
-		height=18974.3 ft;
-		minr=0.00100025;
-		radius=0.00100384;
-	}
-	View{
-		height=20142.3 ft;
-		heading=-9;
-		tilt=0;
-		radius=0.00100406;
 	}
 	Galaxy(20000) {
 		arms.ampl=2.04138;
@@ -91,14 +80,13 @@ Scene() {
 					color2=Color(1,1,0.6,0.7);
 				}
 			}
-			Planet(0.01,153.627) {
+			Planet(0.01,400) {
 				day=1;
-				diffuse=Color(1,1,1,0.54);
-				emission=Color(1,1,1,0.05);
+				diffuse=Color(1,1,1,0.7);
 				rot_phase=65.916;
-				shadow=Color(0,0,0,0.43);
+				shadow=Color(0,0,0,0.37);
 				specular=Color(1,1,1,0.05);
-				tilt=5.0688;
+				tilt=20;
 				year=300;
 				Surface{
 					p=noise(3,17);
@@ -107,22 +95,21 @@ Scene() {
 					terrain=Z(0.5*m1+0.02*m2)+
 							Texture("gasgiant",BUMP|TEX,1,1,2,0,1,2,0.5,0,0,0,0,0);
 				}
-				Ring(0.0133652,0.0088413) {
-					albedo=0.8;
-					emission=Color(1,1,1,0.92);
-					specular=Color(1,1,1,0.8);
-					rcolor1=Color(0.5,0.5,0.8,0.7);
-					bands("saturn-ring",ACHNL|BLEND|DECAL|NORM|REFLECT|REPLACE,128,0,0.45162,Color(0.129,0.094,0.094,0.451),Color(0.541,0.475,0.435),
-						Color(0.576,0.514,0.455),
-						Color(0.573,0.506,0.467),
-						Color(0.204,0.141,0.106,0.369),
-						Color(0.373,0.337,0.29),
-						Color(0.357,0.322,0.294),
-						Color(0.573,0.506,0.467),
-						Color(0.349,0.302,0.267));
+				Ring(0.0103495,0.0116551) {
+					emission=Color(1,1,1,0.8);
+					resolution=3;
+					rseed=0.149078;
+					shadow=Color(0,0,0,0.8);
+					bands("R1957100000",DECAL|NORM|REFLECT|REPLACE|TMP,64,0.161877,0.322145,Color(1,0.55,0.47,0.28),Color(1,0.84,0.49,0),
+						Color(0.34,0.26,0.07,0.03),
+						Color(1,0.89,0.65,0.79),
+						Color(1,0.76,0.22,0),
+						Color(0.12,0.09,0.03,0.94),
+						Color(1,0.95,0.86,0.91),
+						Color(0.1,0.07,0.02,0));
 					Surface{
 						terrain=
-								Texture("saturn-ring",BLEND|DECAL|REPLACE|S|TEX,PHI,0.5,1.08332,1,0,1,2,1,0,0,0,0,0);
+								Texture("R1957100000",BLEND|DECAL|REPLACE|S|TEX,PHI,0.5,0.500222,1,0,1,2,1,0,0,0,0,0);
 					}
 				}
 				Moon(0.001,0.03) {
@@ -164,6 +151,7 @@ Scene() {
 						haze.min=0.0189 miles;
 						haze.value=1;
 						night.color=Color(0,0,0);
+						resolution=16;
 						sky.grad=2;
 						specular=Color(1,1,1);
 						twilight=Color(0.5,0,0.25);

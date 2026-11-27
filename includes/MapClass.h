@@ -84,6 +84,7 @@ protected:
 	MapNode *spole;
 	MapNode *last;
 	int mcount,mcreated,mdeleted;
+	int retry_frames;   // frames in a row that adapt() ended unconverged
     double _conv;
 
 	static int tesslevel;

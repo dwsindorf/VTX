@@ -389,6 +389,9 @@ void VtxSceneDialog::OnTreeMenuSelect(wxTreeEvent&event){
 			cout<<"replace in tree "<<newobj<<endl;
 #endif
 			replaceSelected(newobj);
+			// rebuild what the new object left invalid (only those: e.g. a
+			// generated ring sized to its planet needs a new map)
+			TheScene->rebuild();
 		}
 		break;
 	case TABS_DELETE:

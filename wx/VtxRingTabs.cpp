@@ -1,6 +1,7 @@
 
 #include "VtxRingTabs.h"
 #include "UniverseModel.h"
+#include "VtxSceneDialog.h"
 
 enum {
 	OBJ_SHOW,
@@ -42,8 +43,8 @@ EVT_TEXT_ENTER(ID_WIDTH_TEXT,VtxRingTabs::OnWidthText)
 SET_COLOR_EVENTS(EMISSION,VtxRingTabs,Emission)
 SET_COLOR_EVENTS(SHADOW,VtxRingTabs,Shadow)
 
-EVT_MENU(OBJ_DELETE,VtxRingTabs::OnDelete)
-EVT_MENU(OBJ_SAVE,VtxRingTabs::OnSave)
+// Save, Randomize, Default, Replace with.., Remove file.. (AddFileMenu)
+SET_FILE_EVENTS(VtxRingTabs)
 
 EVT_MENU_RANGE(TABS_ADD,TABS_ADD+TABS_MAX_IDS,VtxRingTabs::OnAddItem)
 
@@ -68,7 +69,6 @@ int VtxRingTabs::showMenu(bool expanded){
 	menu.AppendCheckItem(OBJ_SHOW,wxT("Show"));
 	menu.AppendSeparator();
 	menu.Append(OBJ_DELETE,wxT("Delete"));
-	menu.Append(OBJ_SAVE,wxT("Save.."));
 
 	wxMenu *addmenu=getAddMenu(object());
 
@@ -76,6 +76,10 @@ int VtxRingTabs::showMenu(bool expanded){
 		menu.AppendSeparator();
 		menu.AppendSubMenu(addmenu,"Add");
 	}
+	// the standard file items (as the planet's): this menu had its own
+	// Save item and no Replace
+	menu.AppendSeparator();
+	sceneDialog->AddFileMenu(menu,object_node->node);
 	PopupMenu(&menu);
 	return menu_action;
 }

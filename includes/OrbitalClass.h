@@ -1071,7 +1071,9 @@ public:
     void select();
 	bool setProgram();
     NodeIF *getInstance();
+    NodeIF *getInstance(NodeIF *prev,int type);
     static Ring *newInstance();
+    void setDefaultSize(double psize);
 };
 
 // analytic shadows (ring, eclipses), planet_shadows.h: defines before
