@@ -112,7 +112,9 @@ public:
     MapNode *dnode;
     double  gval;
     int     vbi[2];  // shared vertex index of data,cdata in a VtxBatch recording
-    int     vbgen;   // VtxBatch::generation vbi is for
+    int     vbgen;   // shared vertex group (or id pass) vbi is for
+    int     idgen;   // id pass idnum was given in (shared id pass)
+    int     idnum;   // node id in that pass
     Bounds bounds;
 
     double slope();
@@ -129,6 +131,9 @@ public:
                                 }
     void IDvertex()             { IDvertex(&data);}
     void IDvertex(MapData*d);
+    void IDvertex_calc(MapData*d);
+    void get_id();                    // id for this id pass (given when first needed)
+    static void set_id_shared(bool on); // id pass: one vertex per MapData (VtxBatch)
     Color Tcolor(MapData*d);
     void Vcolor()               { Vcolor(&data);}
     void vertexZ()              { vertexZ(&data);}

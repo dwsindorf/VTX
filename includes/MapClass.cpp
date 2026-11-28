@@ -1130,6 +1130,8 @@ bool Map::setProgram(){
 
 	if(Render.draw_ids())
 		sprintf(defs,"#define COLOR\n");
+	if(Render.draw_ids() && !geom) // ids from the provoking vertex (shared vertex id pass)
+		sprintf(defs+strlen(defs),"#extension GL_EXT_gpu_shader4 : enable\n#define ID_FLAT\n"); // flat varyings
 #ifdef GEOM_SHADER
 	if(geom){
 		GLSLMgr::input_type=GL_TRIANGLES;
@@ -1181,16 +1183,26 @@ bool Map::setProgram(){
 
 //-------------------------------------------------------------
 // draw_ids() id pass from a vertex buffer (one draw instead of a fan per node)
+// - share: one vertex per MapData (see MapNode::IDvertex). Not with GPU
+//   geometry, which uses each fan's own NOISE_DP pivot
 //-------------------------------------------------------------
-static void draw_ids(MapNode *npole){
+static void draw_ids(MapNode *npole,bool share){
 	VtxBatch &b=VtxBatch::temp();
 	if(!VtxBatch::enabled || TheScene->select_node() || !b.begin_record()){
 		npole->render_ids();
 		return;
 	}
+	static bool share_ok=getenv("VTX_NOSHARE")==0;
+	share=share && share_ok;
+	MapNode::set_id_shared(share);
 	npole->render_ids();
+	MapNode::set_id_shared(false);
 	b.end_record();
+	if(share) // flat color from a fan's first vertex: its root
+		glProvokingVertex(GL_FIRST_VERTEX_CONVENTION);
 	b.draw();
+	if(share)
+		glProvokingVertex(GL_LAST_VERTEX_CONVENTION);
 }
 
 //-------------------------------------------------------------
@@ -1234,9 +1246,10 @@ void Map::render_ids(bool clear_flags)
 	for(tid=ID0;tid<Td.properties.size;tid++){
 		tp=Td.properties[tid];
 		Td.tp=tp;
-		if(setProgram() && hasGeometry())
+		bool g=setProgram() && hasGeometry();
+		if(g)
 			geom=true;
-	    draw_ids(npole);
+	    draw_ids(npole,!g);
 	}
 
 	if(S0.get_flag(WATERFLAG)){
@@ -1244,9 +1257,10 @@ void Map::render_ids(bool clear_flags)
 		tid=WATER;
 		tp=Td.properties[tid];
 		Td.tp=tp;
-		if(setProgram() && hasGeometry())
+		bool g=setProgram() && hasGeometry();
+		if(g)
 			geom=true;
-		draw_ids(npole);
+		draw_ids(npole,!g);
     }
     tid=0;
 	Raster.read_ids(geom);
@@ -2542,6 +2556,20 @@ static MapNode *tnode;
 static MapData *t1;
 static MapData *t2;
 
+// normals only (no list wanted): add each triangle's normal to its vertexes
+// as it's found instead of making a Triangle for it (same order, same sums)
+static bool tri_normals_only=false;
+static void add_normals(MapData *a,MapData *b,MapData *c){
+	MapNode *n=MapNode::TheNode;  // visibility as Triangle::Triangle sets it
+	if(n && n->nodraw() && !n->margin() && a->X()==0 && a->Y()==0)
+		return;
+	Point p = a->point();
+	Point norm = p.normal(b->point(), c->point());
+	a->add_normal(norm);
+	c->add_normal(norm);
+	b->add_normal(norm);
+}
+
 static void add_triangle(MapData *nd){
 	MapData *d=nd->get_surface(TheMap->tid);
 	if(!d){
@@ -2564,7 +2592,10 @@ static void add_triangle(MapData *nd){
 		t2=t1;
 		t1=d;
 		if(!tpiv->hidden() && !t2->hidden() && !t1->hidden()){
-			TheMap->triangle_list.add(new Triangle(tpiv,t2,t1));
+			if(tri_normals_only)
+				add_normals(tpiv,t2,t1);
+			else
+				TheMap->triangle_list.add(new Triangle(tpiv,t2,t1));
 		}
 		break;
 	}
@@ -2595,6 +2626,20 @@ void Map::make_triangle_lists() {
 #endif
 	if(Render.avenorms())
 		invalidate_normals();
+
+	// only averaging normals (the list isn't sorted or drawn): no list
+	if(Render.avenorms() && !sort() && !make_lists() && !render_triangles()){
+		triangles.free();
+		triangle_list.free();
+		set_leaf_cycle(1);
+		tri_normals_only=true;
+		for (tid = TID_START; tid < tids; tid++)
+			npole->visit_all(add_triangles);
+		tri_normals_only=false;
+		set_leaf_cycle(0);
+		validate_normals();
+		return;
+	}
 
 	set_leaf_cycle(1);
 	triangles.free();

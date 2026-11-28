@@ -12342,7 +12342,16 @@ void CloudLayer::setVolumeVars(GLSLVarMgr &vars){
 	vars.newFloatVar("vol_estr",vol_estr);
 	vars.newFloatVar("vol_hvar",vol_hvar);
 	vars.newFloatVar("vol_haze",80.0);
-	vars.newIntVar("vol_steps",(int)vol_steps);
+	// fewer view ray steps where it doesn't show (the cost is per step):
+	// - the reflection sky view (only seen in water): 1/4
+	// - while the view moves: 1/2. Full steps again when it stops (the
+	//   frames after a move have moved() clear), and always for movies
+	int steps=(int)vol_steps;
+	if(View::sky_view)
+		steps/=4;
+	else if(TheScene->moved() && !TheScene->movie_mode())
+		steps/=2;
+	vars.newIntVar("vol_steps",steps<16?16:steps);
 	// noise level of detail (as GLSLMgr::setVertexAttributes Position1.w):
 	// orders = log2(0.25*wscale/depth), wscale in km
 	double wscale=0.5*TheScene->window_width*size/tan(RPD*TheScene->fov/2);

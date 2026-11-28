@@ -1,5 +1,8 @@
 #include "utils.h"
 #include "common.h"
+#ifdef ID_FLAT
+flat varying vec4 IdColor;
+#endif
 
 #if NVALS >0
 attribute vec4 Position1;
@@ -22,6 +25,9 @@ void main(void) {
 #ifdef COLOR
 	Color=gl_Color;
 	Color.a=g;
+#endif
+#ifdef ID_FLAT
+	IdColor=gl_Color; // the id: one per triangle, from its provoking vertex
 #endif
 
 }

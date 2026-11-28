@@ -18,6 +18,8 @@ static bool   sv_shared=false;     // shared vertexes (see MapNode::set_shared)
 static Point  sv_ref;              // shared vertex group root (model coordinates)
 static double sv_ref_phi=0;        // its Phi,Theta as MapNode::render_fans sets them
 static double sv_ref_theta=0;
+static bool   id_shared=false;     // shared vertex id pass (see MapNode::IDvertex)
+static int    id_pass=0;           // id of the current shared id pass (MapNode::vbgen,idgen)
 
 int bounds_valid=0;
 int bounds_invalid=0;
@@ -272,6 +274,7 @@ MapNode::MapNode(MapNode *parent, uint t, uint p): data(t,p)
 	mdctr=&data;
 	gval=0;
 	vbgen=-1;
+	idgen=-1;
 }
 
 MapNode::MapNode(MapNode *parent, MapData *c) : data(c)
@@ -285,6 +288,7 @@ MapNode::MapNode(MapNode *parent, MapData *c) : data(c)
 	info.cdata=0;
 	gval=0;
 	vbgen=-1;
+	idgen=-1;
 
 	//c->invalidate_normal();
 	c->invalidate();
@@ -1965,9 +1969,13 @@ void MapNode::render_ids()
 	MapPt = d->mpoint();
 	dp_pivot = MapPt;
 	set_mchecked();
-	idb.l=Raster.set_id();
-	Raster.set_data(this);
-	vbColor4ub(idb.c.red,idb.c.green,idb.c.blue,0);
+	if(id_shared)
+		get_id();   // the vertexes carry their node's id (see IDvertex)
+	else{
+		idb.l=Raster.set_id();
+		Raster.set_data(this);
+		vbColor4ub(idb.c.red,idb.c.green,idb.c.blue,0);
+	}
 
 #ifdef USE_GL_POLYGON
 	vbBegin(GL_POLYGON);
@@ -2325,9 +2333,62 @@ void MapNode::setVertexAttributes(Point pm){
 }
 
 //-------------------------------------------------------------
+// Shared vertex id pass (Map::render_ids, recorded into a VtxBatch)
+// - each fan is drawn in its node's id color (flat shading). With the
+//   first vertex as the provoking vertex, every triangle of a fan takes
+//   its color from the fan's root, which is the node's own vertex (cdata,
+//   or data). So each vertex carries the id of the node it belongs to and
+//   is shared by all the fans it's in (in the others its color isn't used)
+//-------------------------------------------------------------
+
+void MapNode::set_id_shared(bool on){
+	id_shared=on;
+	if(on)
+		id_pass=++sv_group;  // shared with the shader pass groups: never equal
+}
+
+void MapNode::get_id(){
+	if(idgen!=id_pass){
+		idgen=id_pass;
+		idnum=Raster.set_id();
+		Raster.set_data(this);
+	}
+	idb.l=idnum;  // (idb is shared by all nodes)
+}
+
+//-------------------------------------------------------------
 // MapNode::IDvertex()	 for ID, normals or zbuffer
 //-------------------------------------------------------------
-void MapNode::IDvertex(MapData*d)
+void MapNode::IDvertex(MapData*dn)
+{
+	VtxBatch *rec=VtxBatch::rec;
+	int slot=(dn==&data)?0:((cdata && dn==cdata)?1:-1);
+	if(!rec || !id_shared || slot<0){
+		IDvertex_calc(dn);
+		return;
+	}
+	if(vbgen!=id_pass){
+		vbgen=id_pass;
+		vbi[0]=vbi[1]=-1;
+	}
+	int i=vbi[slot];
+	if(i>=0){
+		rec->repeat(i);
+		return;
+	}
+	if(i==-2) // no vertex (no surface data)
+		return;
+	get_id();
+	vbColor4ub(idb.c.red,idb.c.green,idb.c.blue,0);
+	int n=rec->vertices();
+	IDvertex_calc(dn);
+	vbi[slot]=rec->vertices()>n?n:-2;
+}
+
+//-------------------------------------------------------------
+// MapNode::IDvertex_calc()	 set an id pass vertex
+//-------------------------------------------------------------
+void MapNode::IDvertex_calc(MapData*d)
 {
 	d=surface_data(d);
 	if(!d)
