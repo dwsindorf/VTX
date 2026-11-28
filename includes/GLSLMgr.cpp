@@ -311,8 +311,8 @@ void GLSLMgr::setVertexAttributes(Point pm,double depth, Point *pivot) {
 	//   Position2 offset pm-pivot: small, so it interpolates accurately
 	if(pivot && position3ID>=0 && position2ID>=0){
 		float px=(float)pivot->x, py=(float)pivot->y, pz=(float)pivot->z;
-		glVertexAttrib4f(position3ID, px, py, pz, 0.0f);
-		glVertexAttrib4f(position2ID, (float)(pm.x-px), (float)(pm.y-py), (float)(pm.z-pz), 0.0f);
+		vbVertexAttrib4f(position3ID, px, py, pz, 0.0f);
+		vbVertexAttrib4f(position2ID, (float)(pm.x-px), (float)(pm.y-py), (float)(pm.z-pz), 0.0f);
 	}
 	//cout<<max_orders<<endl;
 	// passing in vertex as doubles doesn't work (even if supported by GPU)
@@ -327,8 +327,8 @@ void GLSLMgr::setVertexAttributes(Point pm,double depth, Point *pivot) {
 		vec2[0][i] = (float)xpos;
 		vec2[1][i] = xpos - vec2[0][i];
 	}
-	glVertexAttrib4f(GLSLMgr::position1ID, vec2[0][0], vec2[0][1], vec2[0][2], max_orders); // high part
-	glVertexAttrib4f(GLSLMgr::position2ID, vec2[1][0], vec2[1][1], vec2[1][2], depth);      // low part
+	vbVertexAttrib4f(GLSLMgr::position1ID, vec2[0][0], vec2[0][1], vec2[0][2], max_orders); // high part
+	vbVertexAttrib4f(GLSLMgr::position2ID, vec2[1][0], vec2[1][1], vec2[1][2], depth);      // low part
 	return;
 	Point pv = MapPt.normalize(); // pivot point in triangle render loop projected onto unit sphere
 	pv = pv * 0.5 + 0.5; // make axis signs all positive (0..1)
@@ -340,9 +340,9 @@ void GLSLMgr::setVertexAttributes(Point pm,double depth, Point *pivot) {
 	// remove integer part to increase dynamic range of residuals
 	pf = pf - pv; // remaining values 0..1 (but scaled * NSCALE)
 	pf=pf/NSCALE; // restore original global scale
-    glVertexAttrib4d(GLSLMgr::position2ID, pf.x, pf.y, pf.z, depth);
+    vbVertexAttrib4d(GLSLMgr::position2ID, pf.x, pf.y, pf.z, depth);
 #endif
-	glVertexAttrib4d(GLSLMgr::position1ID, pm.x, pm.y, pm.z, max_orders);
+	vbVertexAttrib4d(GLSLMgr::position1ID, pm.x, pm.y, pm.z, max_orders);
 }
 
 //-------------------------------------------------------------
@@ -1269,4 +1269,276 @@ void GLSLMgr::setFBOReadWritePass(){
 #ifdef DEBUG_FBO
 	cout << "GLSLMgr::setFBOReadWritePass("<<using_fbo<<")"<< endl;
 #endif
+}
+
+//************************************************************
+// VtxBatch class
+//************************************************************
+#include <vector>
+#include <time.h>
+
+VtxBatch *VtxBatch::rec=0;
+bool VtxBatch::enabled=getenv("VTX_NOBATCH")==0; // VTX_NOBATCH: use call lists (for comparison)
+bool VtxBatch::debug=getenv("VTX_VBDEBUG")!=0;
+VtxBatch &VtxBatch::temp(){ static VtxBatch *b=new VtxBatch; return *b;} // never deleted (no GL context at exit)
+
+// recorder scratch (one batch records at a time)
+static std::vector<float>  vb_pos;
+static std::vector<float>  vb_data[VtxBatch::NSLOTS];
+static std::vector<GLuint> vb_idx;
+static std::vector<GLuint> vb_prim; // vertexes of the current primitive
+static float vb_cur[VtxBatch::NSLOTS][4];
+static int   vb_list[VtxBatch::NSLOTS];
+static int   vb_nused=0;
+static bool  vb_warned=false;
+
+VtxBatch::VtxBatch(){
+	vbo=ibo=0;
+	nverts=nindices=0;
+	mode=GL_TRIANGLE_FAN;
+	for(int i=0;i<NSLOTS;i++)
+		used[i]=false;
+}
+VtxBatch::~VtxBatch(){
+	free();
+}
+void VtxBatch::free(){
+	if(rec==this)
+		rec=0;
+	if(vbo)
+		glDeleteBuffers(1,&vbo);
+	if(ibo)
+		glDeleteBuffers(1,&ibo);
+	vbo=ibo=0;
+	nverts=nindices=0;
+}
+
+//-------------------------------------------------------------
+// VtxBatch::begin_record() start capturing the vb* calls
+// - the current GL values are the defaults for attributes that are
+//   set part way through the batch (as for a display list)
+//-------------------------------------------------------------
+bool VtxBatch::begin_record(){
+	if(rec)
+		return false;
+	nverts=nindices=0;
+	vb_pos.clear();
+	vb_idx.clear();
+	for(int i=0;i<NSLOTS;i++){
+		used[i]=false;
+		vb_data[i].clear();
+		vb_cur[i][0]=vb_cur[i][1]=vb_cur[i][2]=0;
+		vb_cur[i][3]=1;
+	}
+	vb_nused=0;
+	glGetFloatv(GL_CURRENT_NORMAL,vb_cur[0]);
+	vb_cur[0][3]=0;
+	glGetFloatv(GL_CURRENT_COLOR,vb_cur[1]);
+	for(int i=1;i<MAXATTRS;i++)
+		glGetVertexAttribfv(i,GL_CURRENT_VERTEX_ATTRIB,vb_cur[attr_slot(i)]);
+	GLint active=GL_TEXTURE0;
+	glGetIntegerv(GL_ACTIVE_TEXTURE,&active);
+	for(int i=0;i<MAXTEX;i++){
+		glActiveTexture(GL_TEXTURE0+i);
+		glGetFloatv(GL_CURRENT_TEXTURE_COORDS,vb_cur[tex_slot(i)]);
+	}
+	glActiveTexture(active);
+	vb_prim.clear();
+	rec=this;
+	return true;
+}
+
+void VtxBatch::set(int slot,float a,float b,float c,float d){
+	if(slot<0 || slot>=NSLOTS){
+		if(!vb_warned)
+			cout<<"VtxBatch: attribute slot "<<slot<<" out of range (ignored)"<<endl;
+		vb_warned=true;
+		return;
+	}
+	if(!used[slot]){ // first use: earlier vertexes get the starting value
+		used[slot]=true;
+		vb_list[vb_nused++]=slot;
+		std::vector<float> &v=vb_data[slot];
+		v.reserve(vb_pos.capacity()/3*4);
+		for(int i=0;i<nverts;i++)
+			v.insert(v.end(),vb_cur[slot],vb_cur[slot]+4);
+	}
+	float *f=vb_cur[slot];
+	f[0]=a;f[1]=b;f[2]=c;f[3]=d;
+}
+
+void VtxBatch::vertex(double x,double y,double z){
+	vb_pos.push_back((float)x);
+	vb_pos.push_back((float)y);
+	vb_pos.push_back((float)z);
+	for(int i=0;i<vb_nused;i++){
+		int s=vb_list[i];
+		vb_data[s].insert(vb_data[s].end(),vb_cur[s],vb_cur[s]+4);
+	}
+	vb_prim.push_back(nverts);
+	nverts++;
+}
+
+//-------------------------------------------------------------
+// VtxBatch::repeat() add an already recorded vertex to the primitive
+// (shared vertexes: the caller keeps the index the vertex got)
+//-------------------------------------------------------------
+void VtxBatch::repeat(int i){
+	vb_prim.push_back(i);
+}
+
+void VtxBatch::begin(GLenum m){
+	mode=m;
+	vb_prim.clear();
+}
+
+//-------------------------------------------------------------
+// VtxBatch::end() primitive -> triangles (same provoking vertex
+// as the primitive for flat shading)
+//-------------------------------------------------------------
+void VtxBatch::end(){
+	int n=vb_prim.size();
+	GLuint *v=n?&vb_prim[0]:0;
+	switch(mode){
+	case GL_TRIANGLE_FAN:
+	case GL_POLYGON:
+		for(int i=1;i+1<n;i++){
+			vb_idx.push_back(v[0]);
+			vb_idx.push_back(v[i]);
+			vb_idx.push_back(v[i+1]);
+		}
+		break;
+	case GL_TRIANGLES:
+		for(int i=0;i+2<n;i+=3){
+			vb_idx.push_back(v[i]);
+			vb_idx.push_back(v[i+1]);
+			vb_idx.push_back(v[i+2]);
+		}
+		break;
+	case GL_TRIANGLE_STRIP:
+		for(int i=0;i+2<n;i++){
+			if(i&1){
+				vb_idx.push_back(v[i+1]);
+				vb_idx.push_back(v[i]);
+			}
+			else{
+				vb_idx.push_back(v[i]);
+				vb_idx.push_back(v[i+1]);
+			}
+			vb_idx.push_back(v[i+2]);
+		}
+		break;
+	default:
+		if(!vb_warned)
+			cout<<"VtxBatch: unsupported primitive "<<mode<<" (ignored)"<<endl;
+		vb_warned=true;
+		break;
+	}
+	vb_prim.clear();
+}
+
+//-------------------------------------------------------------
+// VtxBatch::end_record() stop capturing and upload to the GPU
+//-------------------------------------------------------------
+void VtxBatch::end_record(){
+	if(rec!=this)
+		return;
+	rec=0;
+	nindices=vb_idx.size();
+	for(int i=0;i<NSLOTS;i++){
+		for(int j=0;j<4;j++)
+			last[i][j]=vb_cur[i][j];
+	}
+	if(nindices==0)
+		return;
+	size_t sz=vb_pos.size()*sizeof(float);
+	offset[NSLOTS]=0;
+	for(int i=0;i<NSLOTS;i++){
+		offset[i]=sz;
+		if(used[i])
+			sz+=vb_data[i].size()*sizeof(float);
+	}
+	if(!vbo)
+		glGenBuffers(1,&vbo);
+	if(!ibo)
+		glGenBuffers(1,&ibo);
+	glBindBuffer(GL_ARRAY_BUFFER,vbo);
+	glBufferData(GL_ARRAY_BUFFER,sz,0,GL_STATIC_DRAW);
+	glBufferSubData(GL_ARRAY_BUFFER,0,vb_pos.size()*sizeof(float),&vb_pos[0]);
+	for(int i=0;i<NSLOTS;i++){
+		if(used[i])
+			glBufferSubData(GL_ARRAY_BUFFER,offset[i],vb_data[i].size()*sizeof(float),&vb_data[i][0]);
+	}
+	glBindBuffer(GL_ARRAY_BUFFER,0);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
+	glBufferData(GL_ELEMENT_ARRAY_BUFFER,nindices*sizeof(GLuint),&vb_idx[0],GL_STATIC_DRAW);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+	if(debug)
+		cout<<"VtxBatch: "<<nverts<<" vertexes "<<nindices/3<<" triangles "<<sz/1e6<<" MB"<<endl;
+}
+
+#define VB_OFFSET(i) ((const GLvoid*)(offset[i]))
+//-------------------------------------------------------------
+// VtxBatch::draw() draw the recorded triangles
+//-------------------------------------------------------------
+void VtxBatch::draw(){
+	if(nindices==0)
+		return;
+	glBindBuffer(GL_ARRAY_BUFFER,vbo);
+	glEnableClientState(GL_VERTEX_ARRAY);
+	glVertexPointer(3,GL_FLOAT,0,VB_OFFSET(NSLOTS));
+	if(used[0]){
+		glEnableClientState(GL_NORMAL_ARRAY);
+		glNormalPointer(GL_FLOAT,4*sizeof(float),VB_OFFSET(0));
+	}
+	if(used[1]){
+		glEnableClientState(GL_COLOR_ARRAY);
+		glColorPointer(4,GL_FLOAT,0,VB_OFFSET(1));
+	}
+	for(int i=1;i<MAXATTRS;i++){
+		int s=attr_slot(i);
+		if(used[s]){
+			glEnableVertexAttribArray(i);
+			glVertexAttribPointer(i,4,GL_FLOAT,GL_FALSE,0,VB_OFFSET(s));
+		}
+	}
+	for(int i=0;i<MAXTEX;i++){
+		int s=tex_slot(i);
+		if(used[s]){
+			glClientActiveTexture(GL_TEXTURE0+i);
+			glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+			glTexCoordPointer(4,GL_FLOAT,0,VB_OFFSET(s));
+		}
+	}
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
+	glDrawElements(GL_TRIANGLES,nindices,GL_UNSIGNED_INT,0);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+	glBindBuffer(GL_ARRAY_BUFFER,0);
+
+	// disable the arrays and leave the current values as immediate mode would
+	glDisableClientState(GL_VERTEX_ARRAY);
+	if(used[0]){
+		glDisableClientState(GL_NORMAL_ARRAY);
+		glNormal3fv(last[0]);
+	}
+	if(used[1]){
+		glDisableClientState(GL_COLOR_ARRAY);
+		glColor4fv(last[1]);
+	}
+	for(int i=1;i<MAXATTRS;i++){
+		int s=attr_slot(i);
+		if(used[s]){
+			glDisableVertexAttribArray(i);
+			glVertexAttrib4fv(i,last[s]);
+		}
+	}
+	for(int i=0;i<MAXTEX;i++){
+		int s=tex_slot(i);
+		if(used[s]){
+			glClientActiveTexture(GL_TEXTURE0+i);
+			glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+			glMultiTexCoord4fv(GL_TEXTURE0+i,last[s]);
+		}
+	}
+	glClientActiveTexture(GL_TEXTURE0);
 }

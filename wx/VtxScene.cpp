@@ -884,8 +884,17 @@ void VtxScene::OnSize(wxSizeEvent& event)
         aspect=(double)w/(double)h;
         glViewport(0, 0, (GLint) w, (GLint) h);
         if(TheScene){
+            // a smaller window: rebuild the maps. adapt only combines a node once
+            // it's under 1/5 of the size that splits it (no oscillation), so after
+            // a shrink the nodes made for the bigger window would stay
+            static int last_w=0,last_h=0;
+            bool shrunk=last_w>0 && last_h>0 && (w<last_w || h<last_h);
+            last_w=w;
+            last_h=h;
             TheScene->resize(w,h);
             TheScene->set_changed_detail();
+            if(shrunk)
+                TheScene->rebuild_all();
         }
      }
 }

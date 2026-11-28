@@ -146,7 +146,11 @@ public:
 	static GLdouble vproj[16];
 	static GLdouble ivproj[16];
 	static GLdouble ivpmat[16];
-	static GLfloat	*gdata;		// geometry data
+	static GLfloat	*gdata;		// id image alpha: geometry z (GPU noise), one per pixel
+	static GLuint	*idpix;		// id image: BGRA bytes per pixel, id=value&0xFFFFFF
+	static GLuint	id_pbos[];	// pixel buffer objects for the id image strips
+	static bool		ids_pending;	// id image reads issued, not yet copied to idpix
+	static bool		ids_geom;		// alpha (geometry z) was read into gdata too
 	static GLfloat	*zbuf1;		// eye zbuffer
 	static GLfloat	*zbuf2;		// shadow zbuffer
 	static GLubyte	*pixels;	// eye pixel buffer
@@ -432,7 +436,13 @@ public:
 	int   invalid_id(int i)			{ return (i<0 || i>=dcnt)?1:0;}
 	int   valid_id(int i)			{ return (idtbl && i>=0 && i<dcnt)?1:0;}
 	void  reset_idtbl();
-	void  read_ids();
+	void  read_ids(bool geom);
+	void  resolve_ids(void (RasterMgr::*strip)(GLuint*,GLfloat*,int)=0);
+	void  visibleStrip(GLuint *ids,GLfloat *gz,int n);
+	void  collectStrip(GLuint *ids,GLfloat *gz,int n);
+	int   vis_errs;
+	std::vector<MapNode*> *collect_nodes;
+	std::vector<char> collect_seen;
 	void  setVisibleIDs();
 	void  getVisibleIDs(std::vector<MapNode*> &nodes); // unique nodes in the id image
 	void  setParams();

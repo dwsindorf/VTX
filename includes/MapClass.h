@@ -16,6 +16,7 @@ class MapData;
 class MapNode;
 class TerrainProperties;
 class Triangle;
+class VtxBatch;
 class PlaceObjMgr;
 	enum{
 		SHADER_LISTS = 0,
@@ -98,6 +99,7 @@ protected:
 	void render_water();
 	void make_triangle_lists();
 	void clearLists();
+	bool render_batch(int i,int j,void (MapNode::*f)(),bool tris);
 	
 	void render_objects(PlaceObjMgr &);
 
@@ -105,6 +107,7 @@ public:
 	MapNode *current;
 
 	int callLists[LISTTYPES][MAXLISTS];
+	VtxBatch *batches[LISTTYPES][MAXLISTS]; // vertex buffers that replace the call lists
     bool tid_lists[LISTTYPES];
 	Bounds  vbounds;
 	Bounds  rbounds;

@@ -66,22 +66,24 @@ static void water_test(MapNode *n);
 #define DRAW_VIS (!Render.draw_nvis()&&!Raster.draw_nvis())
 
 #define RENDERLIST(i,j,func) \
-	if(use_call_lists && tid_lists[i]){ \
+	if(render_batch(i,j,&MapNode::func,false)); \
+	else if(use_call_lists && tid_lists[i]){ \
 		if(callLists[i][j]==0) { \
 			callLists[i][j]=glGenLists(1); \
 			if(debug_call_lists) \
 				cout << "new list ["<<i<<"]["<<j<<"] id:"<<callLists[i][j]<<endl;\
 			glNewList(callLists[i][j], GL_COMPILE); \
-			npole->func; \
+			npole->func(); \
 			glEndList(); \
 		} \
 		glCallList(callLists[i][j]); \
 	} \
 	else \
-		npole->func;
+		npole->func();
 
 #define RENDER_TRIANGLES(i,j) \
-	if(use_call_lists && tid_lists[i]){ \
+	if(render_batch(i,j,0,true)); \
+	else if(use_call_lists && tid_lists[i]){ \
 		if(callLists[i][j]==0) { \
 			callLists[i][j]=glGenLists(1); \
 			if(debug_call_lists) \
@@ -334,8 +336,10 @@ Map::Map(double r)
     mcreated=mdeleted=mcount=cycles=0;
     for(int i=0;i<LISTTYPES;i++){
 		tid_lists[i]=true;
-		for(int j=0;j<MAXLISTS;j++)
+		for(int j=0;j<MAXLISTS;j++){
 			callLists[i][j]=0;
+			batches[i][j]=0;
+		}
     }
     set_render_ftob(); // default ordering
 }
@@ -357,10 +361,51 @@ void Map::clearLists() {
 					cout << "del list ["<<i<<"]["<<j<<"] id:"<<callLists[i][j]<<endl;
 			}
 			callLists[i][j] = 0;
+			if(batches[i][j])
+				delete batches[i][j];
+			batches[i][j] = 0;
 		}
 	}
 	set_first(true);
 	//PlacementMgr::();
+}
+
+//-------------------------------------------------------------
+// Map::render_batch() draw a map pass from a vertex buffer
+// - records the immediate-mode calls of the pass (VtxBatch) instead of
+//   compiling a call list. Cached batches are kept until clearLists
+// - f: node render function or (tris) render_triangle_list
+// - returns false if batches can't be used (caller renders as before)
+//-------------------------------------------------------------
+bool Map::render_batch(int i,int j,void (MapNode::*f)(),bool tris){
+	if(!VtxBatch::enabled || VtxBatch::rec || TheScene->select_node())
+		return false;
+	VtxBatch *b;
+	bool record=true;
+	if(use_call_lists && tid_lists[i]){
+		if(batches[i][j])
+			record=false;
+		else
+			batches[i][j]=new VtxBatch;
+		b=batches[i][j];
+	}
+	else
+		b=&VtxBatch::temp();
+	if(record){
+		// shader pass: one vertex per MapData shared by its fans (see MapNode::Svertex)
+		static bool share=getenv("VTX_NOSHARE")==0;
+		bool shared=share && !tris && f==&MapNode::render && MapNode::Cstart==(MND)&MapNode::Svertex;
+		b->begin_record();
+		MapNode::set_shared(shared);
+		if(tris)
+			render_triangle_list();
+		else
+			(npole->*f)();
+		MapNode::set_shared(false);
+		b->end_record();
+	}
+	b->draw();
+	return true;
 }
 //-------------------------------------------------------------
 // Map::clearLists() clear call lists
@@ -678,7 +723,7 @@ void Map::render_raster()
 			Td.tp=tp;
 			if(!visid(tid))
 				continue;
-			RENDERLIST(RASTER_LISTS,tid,render_vertex());
+			RENDERLIST(RASTER_LISTS,tid,render_vertex);
 		}
 	}
 
@@ -688,7 +733,7 @@ void Map::render_raster()
 #endif
 		Raster.surface = 2;
 		tid = 0;
-		RENDERLIST(RASTER_LISTS,tid,render_vertex());
+		RENDERLIST(RASTER_LISTS,tid,render_vertex);
 	}
 	//glFlush();
 }
@@ -1135,6 +1180,20 @@ bool Map::setProgram(){
 }
 
 //-------------------------------------------------------------
+// draw_ids() id pass from a vertex buffer (one draw instead of a fan per node)
+//-------------------------------------------------------------
+static void draw_ids(MapNode *npole){
+	VtxBatch &b=VtxBatch::temp();
+	if(!VtxBatch::enabled || TheScene->select_node() || !b.begin_record()){
+		npole->render_ids();
+		return;
+	}
+	npole->render_ids();
+	b.end_record();
+	b.draw();
+}
+
+//-------------------------------------------------------------
 // Map::render_ids()	render using id psuedo-colors
 // note: this call is made for each adapt pass
 //-------------------------------------------------------------
@@ -1171,11 +1230,13 @@ void Map::render_ids(bool clear_flags)
 	npole->init_render();
 
 	Raster.surface=1; // terrain only
+	bool geom=false; // GPU geometry writes its z into the id image alpha
 	for(tid=ID0;tid<Td.properties.size;tid++){
 		tp=Td.properties[tid];
 		Td.tp=tp;
-		setProgram();
-	    npole->render_ids();
+		if(setProgram() && hasGeometry())
+			geom=true;
+	    draw_ids(npole);
 	}
 
 	if(S0.get_flag(WATERFLAG)){
@@ -1183,13 +1244,12 @@ void Map::render_ids(bool clear_flags)
 		tid=WATER;
 		tp=Td.properties[tid];
 		Td.tp=tp;
-		setProgram();
-		npole->render_ids();
+		if(setProgram() && hasGeometry())
+			geom=true;
+		draw_ids(npole);
     }
     tid=0;
-	glFinish();
-	glFlush();
-	Raster.read_ids();
+	Raster.read_ids(geom);
 	Raster.set_idmode(0);
 	Render.set_mode(mode);
 	Raster.surface=1;
@@ -1281,7 +1341,7 @@ void Map::render_shaded()
 				RENDER_TRIANGLES(SHADER_LISTS,tid);
 			}
 			else {
-				RENDERLIST(SHADER_LISTS,tid,render());
+				RENDERLIST(SHADER_LISTS,tid,render);
 			}
 #ifdef DEBUG_RENDER
 		    cout <<"Map::render_shaded - LAND "<<object->name()<<" tid:"<<tid<<":"<<tids-1<<endl;
@@ -1323,7 +1383,7 @@ void Map::render_shaded()
 			RENDER_TRIANGLES(SHADER_LISTS,tid);
 		}
 		else {
-		    RENDERLIST(SHADER_LISTS,tid,render());
+		    RENDERLIST(SHADER_LISTS,tid,render);
 		}
 
 #ifdef DEBUG_RENDER
@@ -2605,7 +2665,7 @@ void Map::render_triangle_list() {
 #if DEBUG_TRIANGLES >0
 	double d0=clock();
 #endif
-	glBegin(GL_TRIANGLES);
+	vbBegin(GL_TRIANGLES);
 	if(render_ftob()){
 		for(int i=0;i<n;i++){
 			Triangle *triangle=triangles[i];
@@ -2632,7 +2692,7 @@ void Map::render_triangle_list() {
 			(npole->*MapNode::Cstart)(triangle->d3);
 		}
 	}
-	glEnd();
+	vbEnd();
 #if DEBUG_TRIANGLES >0
 	cout << "Map::render_triangles:"<< (clock()-d0)/CLOCKS_PER_SEC << " ms number:"<< n<<endl;
 #endif

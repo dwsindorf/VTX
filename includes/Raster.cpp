@@ -226,7 +226,18 @@ GLdouble RasterMgr::ismat[16];
 GLdouble RasterMgr::vproj[16];
 GLdouble RasterMgr::ivproj[16]={1,0,0,0, 0,1,0,0,  0,0,1,0, 0,0,0,1};
 GLdouble RasterMgr::ivpmat[16]={1,0,0,0, 0,1,0,0, 0,0,2,0, -1,-1,-1,1};
-GLfloat	 *RasterMgr::gdata=0;		// geometry data
+GLfloat	 *RasterMgr::gdata=0;		// id image alpha: geometry z
+// id image readback (read_ids, resolve_ids): the image is read as BGRA bytes
+// (a quarter of the float RGBA it was) in ID_STRIPS horizontal strips, each
+// into its own pixel buffer object. The reads are queued without waiting;
+// resolve_ids maps the strips in order and processes each one while the
+// later ones are still being transferred.
+#define ID_STRIPS 4
+GLuint	 *RasterMgr::idpix=0;		// id image (BGRA bytes)
+GLuint	 RasterMgr::id_pbos[2*ID_STRIPS]={0}; // ids, then alpha (geometry z)
+bool	 RasterMgr::ids_pending=false;
+bool	 RasterMgr::ids_geom=false;
+static int id_w=0,id_h=0;			// size of the last id image read
 GLfloat	 *RasterMgr::zbuf1=0;		// eye zbuffer
 GLfloat	 *RasterMgr::zbuf2=0;		// shadow zbuffer
 GLubyte	 *RasterMgr::pixels=0;		// eye pixel buffer
@@ -349,6 +360,7 @@ RasterMgr::~RasterMgr()
 	FREE(idtbl);
 	FREE(pixels);
 	FREE(gdata);
+	FREE(idpix);
 
 	for(int i=0;i<nibuffs;i++){
 		FREE(ibuffs[i]);
@@ -1092,45 +1104,167 @@ void RasterMgr::reset_idtbl()
 }
 
 //-------------------------------------------------------------
-// RasterMgr::setVisibleIDs() use ids from pixels to assign visibility bit
+// RasterMgr::read_ids()	read the id image (see ID_STRIPS above)
+// - geom: the map has GPU geometry, so also read the alpha channel
+//   (geometry z) into gdata
+// - with pixel buffer objects the reads are only queued here; resolve_ids()
+//   (setVisibleIDs, getVisibleIDs, pixelID) collects them
 //-------------------------------------------------------------
-void RasterMgr::setVisibleIDs()
+static bool use_id_pbos(){
+	static int ok=-1;
+	if(ok<0)
+		ok=(GLEW_VERSION_2_1 || GLEW_ARB_pixel_buffer_object)?1:0;
+	return ok==1;
+}
+static void id_strip(int s,int h,int &y0,int &rows){
+	y0=s*h/ID_STRIPS;
+	rows=(s+1)*h/ID_STRIPS-y0;
+}
+void RasterMgr::read_ids(bool geom)
 {
-	int i=0;
-    int errs=0;
-	static idu      idb;
+	ids_pending=false;
+	if(!idpix || !gdata)
+		return;
+	GLSLMgr::setFBOReadPass();
+	glActiveTextureARB(GL_TEXTURE0);  // read frame buffer
+	int w=TheScene->viewport[2];
+	int h=TheScene->viewport[3];
+	id_w=w;
+	id_h=h;
+	ids_geom=geom;
+	if(!use_id_pbos()){
+		glReadPixels(0,0,w,h,GL_BGRA,GL_UNSIGNED_BYTE,idpix);
+		if(geom)
+			glReadPixels(0,0,w,h,GL_ALPHA,GL_FLOAT,gdata);
+	}
+	else{
+		if(!id_pbos[0])
+			glGenBuffers(2*ID_STRIPS,id_pbos);
+		for(int s=0;s<ID_STRIPS;s++){
+			int y0,rows;
+			id_strip(s,h,y0,rows);
+			glBindBuffer(GL_PIXEL_PACK_BUFFER,id_pbos[s]);
+			glBufferData(GL_PIXEL_PACK_BUFFER,4*w*rows,0,GL_STREAM_READ);
+			glReadPixels(0,y0,w,rows,GL_BGRA,GL_UNSIGNED_BYTE,0);
+			if(geom){
+				glBindBuffer(GL_PIXEL_PACK_BUFFER,id_pbos[ID_STRIPS+s]);
+				glBufferData(GL_PIXEL_PACK_BUFFER,4*w*rows,0,GL_STREAM_READ);
+				glReadPixels(0,y0,w,rows,GL_ALPHA,GL_FLOAT,0);
+			}
+		}
+		glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+		glFlush();
+		ids_pending=true;
+	}
+	glUseProgramObjectARB(0);
+}
 
-	int n = TheScene->viewport[2] * TheScene->viewport[3];
+//-------------------------------------------------------------
+// RasterMgr::resolve_ids() copy the pending id image strips into idpix
+// (and gdata), calling strip() for each strip as soon as it has arrived.
+// With nothing pending strip() gets the whole image at once.
+//-------------------------------------------------------------
+void RasterMgr::resolve_ids(void (RasterMgr::*strip)(GLuint*,GLfloat*,int))
+{
+	if(!idpix || !gdata){
+		ids_pending=false;
+		return;
+	}
+	if(!ids_pending){
+		if(strip)
+			(this->*strip)(idpix,ids_geom?gdata:0,id_w*id_h);
+		return;
+	}
+	ids_pending=false;
+	for(int s=0;s<ID_STRIPS;s++){
+		int y0,rows;
+		id_strip(s,id_h,y0,rows);
+		size_t off=(size_t)y0*id_w;
+		int cnt=rows*id_w;
+		glBindBuffer(GL_PIXEL_PACK_BUFFER,id_pbos[s]);
+		void *p=glMapBuffer(GL_PIXEL_PACK_BUFFER,GL_READ_ONLY);
+		if(p){
+			memcpy(idpix+off,p,4*cnt);
+			glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+		}
+		else
+			memset(idpix+off,0,4*cnt);
+		if(ids_geom){
+			glBindBuffer(GL_PIXEL_PACK_BUFFER,id_pbos[ID_STRIPS+s]);
+			p=glMapBuffer(GL_PIXEL_PACK_BUFFER,GL_READ_ONLY);
+			if(p){
+				memcpy(gdata+off,p,4*cnt);
+				glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+			}
+			else
+				memset(gdata+off,0,4*cnt);
+		}
+		if(strip)
+			(this->*strip)(idpix+off,ids_geom?gdata+off:0,cnt);
+	}
+	glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+}
 
-	idb.l=0;
-	int cnt=0;
-	TheMap->set_geometry(false);
-	while(i<4*(n-1)){
-		idb.c.red=roundf(gdata[i]*255);
-		idb.c.green=roundf(gdata[i+1]*255);
-		idb.c.blue=roundf(gdata[i+2]*255);
-		float gval=gdata[i+3];
-
-		idb.c.alpha=0;
-		if(invalid_id(idb.l))
-            errs++;
-		else if(idb.l>0){
-			if(!idtbl[idb.l]->visible()){
+//-------------------------------------------------------------
+// RasterMgr::visibleStrip() set visibility from part of the id image
+// - a run of pixels with the same id is checked once
+//-------------------------------------------------------------
+void RasterMgr::visibleStrip(GLuint *ids,GLfloat *gz,int n)
+{
+	GLuint last=0xFFFFFFFF;
+	for(int i=0;i<n;i++){
+		GLuint id=ids[i]&0xFFFFFF;
+		if(id==last)
+			continue;
+		last=id;
+		if(invalid_id(id))
+			vis_errs++;
+		else if(id>0){
+			MapNode *node=idtbl[id];
+			if(!node->visible()){
 				TheMap->vnodes++;
-				idtbl[idb.l]->clr_masked();
+				node->clr_masked();
+				float gval=gz?gz[i]:0;
 				if(gval){
-					idtbl[idb.l]->setGZ(gval);
+					node->setGZ(gval);
 					TheMap->set_geometry(true);
 				}
 			}
 		}
-		i=i+4;
 	}
-    if(errs && raster_init){
+}
+
+//-------------------------------------------------------------
+// RasterMgr::setVisibleIDs() use ids from pixels to assign visibility bit
+//-------------------------------------------------------------
+void RasterMgr::setVisibleIDs()
+{
+	vis_errs=0;
+	TheMap->set_geometry(false);
+	resolve_ids(&RasterMgr::visibleStrip);
+    if(vis_errs && raster_init){
         DisplayErrorMessage("%d illegal map id errors in viewport w:%d h:%d",
-                errs,TheScene->viewport[2],TheScene->viewport[3]);
+        		vis_errs,TheScene->viewport[2],TheScene->viewport[3]);
         raster_init = false;
     }
+}
+
+//-------------------------------------------------------------
+// RasterMgr::collectStrip() add the nodes in part of the id image
+//-------------------------------------------------------------
+void RasterMgr::collectStrip(GLuint *ids,GLfloat *gz,int n)
+{
+	GLuint last=0xFFFFFFFF;
+	for(int i=0;i<n;i++){
+		GLuint id=ids[i]&0xFFFFFF;
+		if(id==last)
+			continue;
+		last=id;
+		if(id==0 || invalid_id(id) || collect_seen[id])
+			continue;
+		collect_seen[id]=1;
+		collect_nodes->push_back(idtbl[id]);
+	}
 }
 
 //-------------------------------------------------------------
@@ -1139,20 +1273,10 @@ void RasterMgr::setVisibleIDs()
 //-------------------------------------------------------------
 void RasterMgr::getVisibleIDs(std::vector<MapNode*> &nodes)
 {
-	static idu idb;
-	int n = TheScene->viewport[2] * TheScene->viewport[3];
-	std::vector<char> seen(dcnt>0?dcnt:1,0);
-	for(int i=0;i<4*(n-1);i+=4){
-		idb.l=0;
-		idb.c.red=roundf(gdata[i]*255);
-		idb.c.green=roundf(gdata[i+1]*255);
-		idb.c.blue=roundf(gdata[i+2]*255);
-		idb.c.alpha=0;
-		if(idb.l<=0 || invalid_id(idb.l) || seen[idb.l])
-			continue;
-		seen[idb.l]=1;
-		nodes.push_back(idtbl[idb.l]);
-	}
+	collect_seen.assign(dcnt>0?dcnt:1,0);
+	collect_nodes=&nodes;
+	resolve_ids(&RasterMgr::collectStrip);
+	collect_nodes=0;
 }
 
 //-------------------------------------------------------------
@@ -1161,36 +1285,18 @@ void RasterMgr::getVisibleIDs(std::vector<MapNode*> &nodes)
 //-------------------------------------------------------------
 MapNode *RasterMgr::pixelID(int x,int y)
 {
-	if(!gdata)
+	resolve_ids();
+	if(!idpix || !idtbl)
 		return 0;
-	static idu idb;
-	int i = 4*((TheScene->viewport[3]-y)*(TheScene->viewport[2])+x);
-	idb.l=0;
-	idb.c.red=roundf(gdata[i]*255);
-	idb.c.green=roundf(gdata[i+1]*255);
-	idb.c.blue=roundf(gdata[i+2]*255);
-	idb.c.alpha=0;
-    //printf("d %d i %d  t %d\n",dcnt,i,idb.l);
-	if(idb.l==0 || idb.l>dcnt)
+	int w=TheScene->viewport[2];
+	int h=TheScene->viewport[3];
+	int row=h-y;
+	if(x<0 || x>=w || row<0 || row>=h || w!=id_w || h!=id_h)
 		return 0;
-	return idtbl[idb.l];
-}
-
-//-------------------------------------------------------------
-// RasterMgr::read_ids()	get color bits from frame buffer
-//-------------------------------------------------------------
-void RasterMgr::read_ids()
-{
-	glFinish();
-	glFlush();
-	GLSLMgr::setFBOReadPass();
-	glActiveTextureARB(GL_TEXTURE0);  // read frame buffer
-	//glActiveTextureARB(GL_TEXTURE1);  // enable to read from fbo texture 1
-	glReadPixels(0, 0, TheScene->viewport[2],TheScene->viewport[3],
-			GL_RGBA, GL_FLOAT,gdata);
-	glActiveTextureARB(GL_TEXTURE0);
-	glUseProgramObjectARB(0);
-	
+	GLuint id=idpix[row*w+x]&0xFFFFFF;
+	if(id==0 || invalid_id(id))
+		return 0;
+	return idtbl[id];
 }
 
 #define DEBUG_LIMITS
@@ -1365,20 +1471,20 @@ void RasterMgr::vertex(MapNode *node)
 			}
 			Point *norm=node->normal(d);
 			if(norm)
-				glNormal3dv(norm->values());
+				vbNormal3dv(norm->values());
 
 			double phi = d->phi() / 180;
 			double ht=d->Z()*Rscale;
 
 			if (GLSLMgr::CommonID1 >= 0) // b:reflect a:diffuse calculated in shader
-				glVertexAttrib4d(GLSLMgr::CommonID1, ht, type, d->density(), phi);
+				vbVertexAttrib4d(GLSLMgr::CommonID1, ht, type, d->density(), phi);
 		}
 		break;
 	case NORMALS:
 		{
 		Point *p=node->normal(d);
 		if(p)
-			glNormal3dv((double*)p);
+			vbNormal3dv((double*)p);
 		}
 		break;
 	case SHADING:
@@ -1395,11 +1501,11 @@ void RasterMgr::vertex(MapNode *node)
 			static Point norm;
 			if(nptr)
 				norm=*nptr;
-			glNormal3dv((double*)&norm);
+			vbNormal3dv((double*)&norm);
 			Point p=lpts[lindex]-pt;
 			r=rampstep(shadow_dpmin,shadow_dpmax,norm.dot(p),1,0);
 		}
-		glColor3d(r,g,b);
+		vbColor3d(r,g,b);
 		break;
 	case BUMPS:
 		t=TheMap->texture;
@@ -1482,10 +1588,10 @@ void RasterMgr::vertex(MapNode *node)
 			lastdp=dp;
 		}
 		r=rampstep(0,1,lastdp,0,1);
-		glColor3d(r,g,b);
+		vbColor3d(r,g,b);
 		break;
 	}
-	glVertex3dv((double*)(&pt));
+	vbVertex3dv((double*)(&pt));
 }
 
 //-------------------------------------------------------------
@@ -2256,6 +2362,8 @@ void RasterMgr::manageBuffers()
 	if(!need_pixels || n>npixels){
 		FREE(pixels);
 		FREE(gdata);
+		FREE(idpix);
+		ids_pending=false;
 	}
 
 	int need_image=0;
@@ -2316,6 +2424,7 @@ void RasterMgr::manageBuffers()
 	if(!pixels && need_pixels){
 		MALLOC((4*n),GLubyte,pixels);
 		MALLOC((4*n),GLfloat,gdata);
+		MALLOC(n,GLuint,idpix);
 	}
 
 	for(i=0;i<ni;i++){

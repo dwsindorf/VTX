@@ -111,6 +111,8 @@ public:
     MapNode *unode;
     MapNode *dnode;
     double  gval;
+    int     vbi[2];  // shared vertex index of data,cdata in a VtxBatch recording
+    int     vbgen;   // VtxBatch::generation vbi is for
     Bounds bounds;
 
     double slope();
@@ -143,6 +145,8 @@ public:
 //    void vertexS(MapData*)      { info.cdata=1;Svertex();}
     void Svertex()				 { Svertex(&data);}
     void Svertex(MapData*);
+    void Svertex_calc(MapData*);
+    static void set_shared(bool on);  // shader pass: one vertex per MapData (VtxBatch)
     void remove();
     //void setVertexAttributes(MapData*d);
     void setVertexAttributes(Point p);
@@ -407,6 +411,8 @@ public:
                                     }
     virtual void init_render();
     virtual void render();
+    void render_fans();      // render() without starting a shared vertex group
+    bool group_begin();
     virtual void render_cycle();
     virtual void render_vertex();
     virtual void render_ids();

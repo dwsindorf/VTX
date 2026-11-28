@@ -40,6 +40,7 @@ public:
 	double  scale;
     double  tvalue;
     double  svalue;
+    static bool ref_wrap; // svalue,tvalue: one reference for the pass (wrap theta to it)
     double  avalue;
 
 	double texamp;

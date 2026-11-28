@@ -14,6 +14,10 @@
 extern double Theta, Phi, Height,Rscale,Gscale,Hscale,Margin,Sfact,Temp,Hardness,Slope;
 extern Point MapPt;
 static Point dp_pivot; // NOISE_DP: pivot of the current fan/triangle (see setVertexAttributes)
+static bool   sv_shared=false;     // shared vertexes (see MapNode::set_shared)
+static Point  sv_ref;              // shared vertex group root (model coordinates)
+static double sv_ref_phi=0;        // its Phi,Theta as MapNode::render_fans sets them
+static double sv_ref_theta=0;
 
 int bounds_valid=0;
 int bounds_invalid=0;
@@ -267,6 +271,7 @@ MapNode::MapNode(MapNode *parent, uint t, uint p): data(t,p)
 	TheMap->size++;
 	mdctr=&data;
 	gval=0;
+	vbgen=-1;
 }
 
 MapNode::MapNode(MapNode *parent, MapData *c) : data(c)
@@ -279,6 +284,7 @@ MapNode::MapNode(MapNode *parent, MapData *c) : data(c)
 	init_flags();
 	info.cdata=0;
 	gval=0;
+	vbgen=-1;
 
 	//c->invalidate_normal();
 	c->invalidate();
@@ -1773,9 +1779,94 @@ void MapNode::setSurface()
 }
 
 //-------------------------------------------------------------
+// Shared vertexes (shader pass recorded into a VtxBatch)
+// - a vertex is in ~3 fans. Within a group (a node and the nodes its
+//   links add inside its cell) each vertex is computed once and the
+//   other fans reuse it by index (MapNode::vbi)
+// - the texture coordinate floor and the NOISE_DP pivot used to be
+//   taken from each fan's root. In a group they're taken from the group
+//   root, and groups are kept small enough that the coordinates stay
+//   about as small as before: the shader multiplies them for each
+//   texture order, so large values lose precision
+// - fans that aren't in a group are drawn as before (not shared)
+//-------------------------------------------------------------
+#define SV_MAXTEX 32
+// group depth: refinement levels a group may span. Its texture coordinates
+// are up to 2^depth times larger than the fans' own (depth bits of precision)
+static int    sv_depth=getenv("VTX_GROUPDEPTH")?atoi(getenv("VTX_GROUPDEPTH")):2;
+static bool   sv_in_group=false;
+static int    sv_group=0;          // id of the current group (MapNode::vbgen)
+static double sv_ref_s[SV_MAXTEX],sv_ref_t[SV_MAXTEX];
+
+void MapNode::set_shared(bool on){
+	sv_shared=on;
+	sv_in_group=false;
+	Texture::ref_wrap=false;
+}
+
+//-------------------------------------------------------------
+// link_depth() refinement levels below a node (stops past lim)
+// - a link's rt,dn,ctr nodes are one level down, lwr is the next level
+//-------------------------------------------------------------
+static int link_depth(MapLink *l,int lim){
+	if(!l)
+		return 0;
+	if(lim<=0)
+		return 1;
+	int d=link_depth(l->lwr,lim-1);
+	MapNode *n[3]={l->rt,l->dn,l->ctr};
+	for(int i=0;i<3 && d<lim;i++){
+		if(n[i])
+			d=max(d,link_depth(n[i]->link,lim-1));
+	}
+	return 1+d;
+}
+
+//-------------------------------------------------------------
+// MapNode::group_begin() start a shared vertex group at this node
+// - false if the node has no links or they go too many levels down
+//-------------------------------------------------------------
+bool MapNode::group_begin(){
+	if(!link || TheMap->leaf_cycle())
+		return false;
+	TerrainProperties *tp=TheMap->tp;
+	if(!tp || tp->textures.size>SV_MAXTEX)
+		return false;
+	if(link_depth(link,sv_depth)>sv_depth)
+		return false;
+	MapData *d=surface_data(cdata?cdata:&data);
+	if(!d)
+		return false;
+	sv_ref=d->mpoint();
+	sv_ref_phi=d->phi()/180;
+	sv_ref_theta=d->theta()/180.0-1;
+	for(int i=0;i<tp->textures.size;i++){
+		sv_ref_s[i]=tp->textures[i]->s;
+		sv_ref_t[i]=tp->textures[i]->t;
+	}
+	sv_in_group=true;
+	sv_group++;
+	Texture::ref_wrap=true;
+	return true;
+}
+
+//-------------------------------------------------------------
 // MapNode::render()	render the cell using open-gl triangles
 //-------------------------------------------------------------
 void MapNode::render()
+{
+	bool group=sv_shared && !sv_in_group && group_begin();
+	render_fans();
+	if(group){
+		sv_in_group=false;
+		Texture::ref_wrap=false;
+	}
+}
+
+//-------------------------------------------------------------
+// MapNode::render_fans()	render the cell and the cells its links add
+//-------------------------------------------------------------
+void MapNode::render_fans()
 {
 	MapData *d;
 
@@ -1810,12 +1901,24 @@ void MapNode::render()
     Phi = d->phi()/180;
     Theta = d->theta()/180.0-1;
     MapPt = d->mpoint();
-    dp_pivot = MapPt;
+    dp_pivot = sv_in_group?sv_ref:MapPt;
 	//setSurface();
 
 	for(int i=0;i<TheMap->tp->textures.size;i++){
 		Texture *t;
 		t=TheMap->tp->textures[i];
+		if(sv_in_group){ // the group root for every fan in the group
+			t->p=sv_ref;
+			if(t->t2d()){
+				t->svalue=sv_ref_phi;
+				t->tvalue=sv_ref_theta;
+			}
+			else{
+				t->svalue=sv_ref_s[i];
+				t->tvalue=sv_ref_t[i];
+			}
+			continue;
+		}
 		t->p=MapPt;
 		if(t->t2d()){
 			t->svalue=Phi;
@@ -1828,12 +1931,12 @@ void MapNode::render()
 	}
 
 #ifdef USE_GL_POLYGON
-	glBegin(GL_POLYGON);
+	vbBegin(GL_POLYGON);
 #else
-	glBegin(GL_TRIANGLE_FAN);
+	vbBegin(GL_TRIANGLE_FAN);
 #endif
 	render_cycle();
-	glEnd();
+	vbEnd();
 }
 //-------------------------------------------------------------
 // MapNode::render_ids()	render call for raster modes
@@ -1864,15 +1967,15 @@ void MapNode::render_ids()
 	set_mchecked();
 	idb.l=Raster.set_id();
 	Raster.set_data(this);
-	glColor4ub(idb.c.red,idb.c.green,idb.c.blue,0);
+	vbColor4ub(idb.c.red,idb.c.green,idb.c.blue,0);
 
 #ifdef USE_GL_POLYGON
-	glBegin(GL_POLYGON);
+	vbBegin(GL_POLYGON);
 #else
-	glBegin(GL_TRIANGLE_FAN);
+	vbBegin(GL_TRIANGLE_FAN);
 #endif
 	render_cycle();
-	glEnd();
+	vbEnd();
 }
 
 //-------------------------------------------------------------
@@ -1906,12 +2009,12 @@ void MapNode::render_vertex()
 	MapPt = d->mpoint();
 	dp_pivot = MapPt;
 #ifdef USE_GL_POLYGON
-	glBegin(GL_POLYGON);
+	vbBegin(GL_POLYGON);
 #else
-	glBegin(GL_TRIANGLE_FAN);
+	vbBegin(GL_TRIANGLE_FAN);
 #endif
 	render_cycle();
-	glEnd();
+	vbEnd();
 }
 
 static double state=0;
@@ -2154,9 +2257,9 @@ void MapNode::Vcolor(MapData *dd)
 	else if(TheMap->textures() && d->textures())
 		d->apply_texture();
 	if(c.hasAlpha())
-		glColor4d(c.red(),c.green(),c.blue(),c.alpha());
+		vbColor4d(c.red(),c.green(),c.blue(),c.alpha());
 	else
-		glColor4d(c.red(),c.green(),c.blue(),1);
+		vbColor4d(c.red(),c.green(),c.blue(),1);
 }
 
 //-------------------------------------------------------------
@@ -2165,7 +2268,7 @@ void MapNode::Vcolor(MapData *dd)
 void MapNode::vertexZ(MapData*d)
 {
 	Point p=d->point();
-	glVertex3dv((double*)(&p));
+	vbVertex3dv((double*)(&p));
 }
 
 //-------------------------------------------------------------
@@ -2192,7 +2295,7 @@ void MapNode::vertex(MapData*d)
 #else
 	Point p=d->point();
 #endif
-	glVertex3dv((double*)(&p));
+	vbVertex3dv((double*)(&p));
 }
 
 //-------------------------------------------------------------
@@ -2233,7 +2336,7 @@ void MapNode::IDvertex(MapData*d)
 
 	setVertexAttributes(d->mpoint());
 
-	glVertex3dv((double*)(&p));  // contains Z() (global scale)
+	vbVertex3dv((double*)(&p));  // contains Z() (global scale)
 }
 
 //-------------------------------------------------------------
@@ -2256,7 +2359,7 @@ void MapNode::vertexCN(MapData*d)
 {
 	Point *p=normal(d);
 	if(p)
-		glNormal3dv((double*)p);
+		vbNormal3dv((double*)p);
 	Vcolor(d);
 	vertex(d);
 }
@@ -2276,7 +2379,7 @@ void MapNode::vertexN(MapData*d)
 
 	Point *p=normal(d);
 	if(p){
-		glNormal3dv((double*)p);
+		vbNormal3dv((double*)p);
     }
 	vertex(d);
 }
@@ -2285,6 +2388,32 @@ void MapNode::vertexN(MapData*d)
 // MapNode::Svertex()	node visit function for shader pass
 //-------------------------------------------------------------
 void MapNode::Svertex(MapData*dn) {
+	VtxBatch *rec=VtxBatch::rec;
+	int slot=(dn==&data)?0:((cdata && dn==cdata)?1:-1);
+	if(!rec || !sv_in_group || slot<0){ // not shared
+		Svertex_calc(dn);
+		return;
+	}
+	if(vbgen!=sv_group){
+		vbgen=sv_group;
+		vbi[0]=vbi[1]=-1;
+	}
+	int i=vbi[slot];
+	if(i>=0){
+		rec->repeat(i);
+		return;
+	}
+	if(i==-2) // no vertex (no surface data)
+		return;
+	int n=rec->vertices();
+	Svertex_calc(dn);
+	vbi[slot]=rec->vertices()>n?n:-2;
+}
+
+//-------------------------------------------------------------
+// MapNode::Svertex_calc()	compute and set a shader pass vertex
+//-------------------------------------------------------------
+void MapNode::Svertex_calc(MapData*dn) {
 	MapData*d=surface_data(dn);
 
 	bool lighting=TheMap->lighting;
@@ -2311,13 +2440,13 @@ void MapNode::Svertex(MapData*dn) {
 
 	if(n){
 		norm=*n;
-		glNormal3dv(norm.values());
+		vbNormal3dv(norm.values());
 	}
 
-	glColor4d(c.red(), c.green(), c.blue(), c.alpha());
+	vbColor4d(c.red(), c.green(), c.blue(), c.alpha());
 
 	if (d->type() != TheMap->tid){
-		glVertex3dv((double*)(&pt));
+		vbVertex3dv((double*)(&pt));
 		return;
 	}
 	// reduce max orders for low view angles
@@ -2349,7 +2478,7 @@ void MapNode::Svertex(MapData*dn) {
 	double ht=d->Z()*Rscale;  // global units (MM)
 	//cout<<Sfact<<endl;
 	if (GLSLMgr::CommonID1 >= 0){
-		glVertexAttrib4d(GLSLMgr::CommonID1, ht, g,d->density(), Sfact);
+		vbVertexAttrib4d(GLSLMgr::CommonID1, ht, g,d->density(), Sfact);
 	}
 
 	setVertexAttributes(d->mpoint());
@@ -2360,7 +2489,7 @@ void MapNode::Svertex(MapData*dn) {
 			Td.clr_flag(SFIRST);
 			double zs=zslope();
 			Point T=tangent(d);
-			glVertexAttrib4d(GLSLMgr::TexCoordsID, T.x, T.y, zs, max_orders);
+			vbVertexAttrib4d(GLSLMgr::TexCoordsID, T.x, T.y, zs, max_orders);
 		}
 
 		Texture *tx;
@@ -2418,15 +2547,15 @@ void MapNode::Svertex(MapData*dn) {
 			texid++;
 		}
 		if(GLSLMgr::attributes3ID >= 0 && num_attribs>0){
-			glVertexAttrib4d(GLSLMgr::attributes3ID, A[0], A[1], A[2], A[3]);
+			vbVertexAttrib4d(GLSLMgr::attributes3ID, A[0], A[1], A[2], A[3]);
 			//cout<<"attributes3ID "<< A[0]<<" "<< A[1]<<" "<< A[2]<<" "<< A[3]<<endl;
 		}
 		if(GLSLMgr::attributes4ID >= 0 && num_attribs>4){
-			glVertexAttrib4d(GLSLMgr::attributes4ID, A[4], A[5], A[6], A[7]);
+			vbVertexAttrib4d(GLSLMgr::attributes4ID, A[4], A[5], A[6], A[7]);
 			//cout<<"attributes4ID "<< A[4]<<" "<< A[5]<<" "<< A[6]<<" "<< A[7]<<endl;
 		}
 	}
-	glVertex3dv((double*)(&pt));
+	vbVertex3dv((double*)(&pt));
 }
 
 //-------------------------------------------------------------

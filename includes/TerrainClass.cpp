@@ -1472,6 +1472,12 @@ bool TNnoise::setProgram(){
 	float smooth=n>7?args[7]:0.0;
 	float offset=n>8?args[8]:0.0;
 	float rate=n>9?args[9]:2e-6;
+	// disabled: the shader still has this noise (the program isn't rebuilt
+	// without it) so it must add nothing - as eval() does for the CPU (ampl=0)
+	if(!isEnabled()){
+		ampl=0;
+		offset=0;
+	}
 
 	bool sqr = (type & SQR)?true:false;
 	bool invert = (type & NEG)?true:false;

@@ -19,6 +19,7 @@ static TerrainData Td;
 
 #define TEXFLOOR // makes tex coords modulo scale (fixes float precision problems)
 #define FIX_T0	 // corrects tex coords discontinuity at theta=0.0
+bool Texture::ref_wrap=false;
 
 //#define DEBUG_TEXTURES
 //************************************************************
@@ -135,7 +136,7 @@ void Texture::texCoords(int tchnl)
 {
 	double sv=0,tv=0;
 	getTexCoords(sv,tv);
-	glMultiTexCoord4d(tchnl,sv,tv,0,1);
+	vbMultiTexCoord4d(tchnl,sv,tv,0,1);
 
 }
 //-------------------------------------------------------------
@@ -144,7 +145,7 @@ void Texture::texCoords(int tchnl)
 void Texture::texCoords(int tchnl,Point p)
 {
 	Point tp=getTexCoords(p);
-	glMultiTexCoord4d(tchnl,tp.x,tp.y,tp.z,1);
+	vbMultiTexCoord4d(tchnl,tp.x,tp.y,tp.z,1);
 }
 
 //-------------------------------------------------------------
@@ -199,6 +200,14 @@ void Texture::getTexCoords(double &x, double &y){
 	tf=a*tvalue*sc;
 	tf=FLOOR(tf);
 #ifdef FIX_T0
+	if(ref_wrap){ // theta (-1..1) taken within 1 of the reference: seam opposite it
+		double dt=t-tvalue;
+		if(dt>1)
+			tv-=a*2*sc;
+		else if(dt<-1)
+			tv+=a*2*sc;
+	}
+	else
 	if(tv>0 && tf<-1)
 		tv-=a*2*sc;
 	else if(tv<0 && tf>=0)
@@ -225,9 +234,9 @@ void Texture::bumpCoords(int tchnl,double x, double y)
 	double sv=0,tv=0;
 	getTexCoords(sv,tv);
 	if(t1d())
-		glMultiTexCoord4d(tchnl,sv+x,0,0,1);
+		vbMultiTexCoord4d(tchnl,sv+x,0,0,1);
 	else
-		glMultiTexCoord4d(tchnl,sv+x,tv+y,0,1);
+		vbMultiTexCoord4d(tchnl,sv+x,tv+y,0,1);
 }
 
 //-------------------------------------------------------------

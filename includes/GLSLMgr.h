@@ -206,4 +206,74 @@ public:
 	}
 
 };
+
+//************************************************************
+// VtxBatch: records the immediate-mode vertex stream of a map traversal
+// (glBegin..glEnd with glVertex, glNormal, glColor, glVertexAttrib and
+// glMultiTexCoord) into a vertex buffer and draws it with one
+// glDrawElements (fans -> triangles). Replaces display lists for the map.
+// The vb* calls below go to GL directly when nothing is recording.
+//************************************************************
+class VtxBatch {
+public:
+	enum {MAXATTRS=16,MAXTEX=8};
+	static VtxBatch *rec;    // recording target (0: calls go to GL)
+	static bool enabled;     // use batches instead of display lists
+	static bool debug;
+	static VtxBatch &temp();  // for passes drawn once (not cached)
+
+	VtxBatch();
+	~VtxBatch();
+	void free();
+	bool begin_record();     // false if another batch is recording
+	void end_record();       // uploads to the GPU
+	void draw();
+	int  vertices()  { return nverts;}
+	int  triangles() { return nindices/3;}
+
+	// recorder (called through the vb* functions)
+	void begin(GLenum m);
+	void end();
+	void vertex(double x,double y,double z);
+	void repeat(int i);      // reuse vertex i (index from vertices() before it was added)
+	void set(int slot,float a,float b,float c,float d);
+
+	static int attr_slot(int i) { return 2+i;}
+	static int tex_slot(int unit) { return 2+MAXATTRS+unit;}
+	enum {NSLOTS=2+MAXATTRS+MAXTEX}; // 0:normal 1:color then attrs, texture units
+protected:
+	GLuint vbo,ibo;
+	int nverts,nindices;
+	bool used[NSLOTS];
+	size_t offset[NSLOTS+1];  // last: vertex positions
+	float last[NSLOTS][4];    // state after the batch (as a display list leaves it)
+	GLenum mode;
+};
+
+inline void vbBegin(GLenum m)  { if(VtxBatch::rec) VtxBatch::rec->begin(m); else glBegin(m);}
+inline void vbEnd()            { if(VtxBatch::rec) VtxBatch::rec->end(); else glEnd();}
+inline void vbVertex3dv(const double *p) {
+	if(VtxBatch::rec) VtxBatch::rec->vertex(p[0],p[1],p[2]); else glVertex3dv(p);
+}
+inline void vbNormal3dv(const double *p) {
+	if(VtxBatch::rec) VtxBatch::rec->set(0,(float)p[0],(float)p[1],(float)p[2],0); else glNormal3dv(p);
+}
+inline void vbColor4d(double r,double g,double b,double a) {
+	if(VtxBatch::rec) VtxBatch::rec->set(1,(float)r,(float)g,(float)b,(float)a); else glColor4d(r,g,b,a);
+}
+inline void vbColor3d(double r,double g,double b) { vbColor4d(r,g,b,1.0);}
+inline void vbColor4ub(GLubyte r,GLubyte g,GLubyte b,GLubyte a) {
+	if(VtxBatch::rec) VtxBatch::rec->set(1,r/255.0f,g/255.0f,b/255.0f,a/255.0f); else glColor4ub(r,g,b,a);
+}
+inline void vbVertexAttrib4d(GLuint i,double x,double y,double z,double w) {
+	if(VtxBatch::rec) VtxBatch::rec->set(VtxBatch::attr_slot(i),(float)x,(float)y,(float)z,(float)w);
+	else glVertexAttrib4d(i,x,y,z,w);
+}
+inline void vbVertexAttrib4f(GLuint i,float x,float y,float z,float w) {
+	if(VtxBatch::rec) VtxBatch::rec->set(VtxBatch::attr_slot(i),x,y,z,w); else glVertexAttrib4f(i,x,y,z,w);
+}
+inline void vbMultiTexCoord4d(GLenum t,double s,double r,double p,double q) {
+	if(VtxBatch::rec) VtxBatch::rec->set(VtxBatch::tex_slot(t-GL_TEXTURE0),(float)s,(float)r,(float)p,(float)q);
+	else glMultiTexCoord4d(t,s,r,p,q);
+}
 #endif /*GLSLMGR_H_*/
