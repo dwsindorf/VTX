@@ -1134,6 +1134,7 @@ StarTree::StarTree(double s) : DensityTree(s,LY)
 		sky_params[i]=-1;
 	sky_dirty=true;
 	sky_active=false;
+	sky_deferred=false;
 	sky_list_dirty=true;
 	sky_pick_min=0;
 	vstars_list=0;
@@ -1912,9 +1913,12 @@ void StarTree::render_vol_stars()
 //-------------------------------------------------------------
 // StarTree::update_sky() update the night sky (inside view)
 // - returns false if the eye is outside the region of the night sky
+// - build false: don't build it (march_sky()) if it needs that, return
+//   false and set sky_deferred (the caller draws nothing this frame)
 //-------------------------------------------------------------
-bool StarTree::update_sky()
+bool StarTree::update_sky(bool build)
 {
+	sky_deferred=false;
 	// night sky from inside the disk or close above/below it
 	// - with hysteresis: no flicker between the night sky and the outside
 	//   view at the boundary
@@ -1949,6 +1953,11 @@ bool StarTree::update_sky()
 	}
 	bool changed=false;
 	if(sky_dirty || !sky_samples || moved>2*LY){
+		if(!build){
+			sky_active=was;
+			sky_deferred=true;
+			return false;
+		}
 		march_sky();
 		changed=true;
 	}

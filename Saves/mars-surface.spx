@@ -11,13 +11,18 @@ Scene() {
 		astride=1;
 		zoom=0.002;
 		minh=5.68182e-10;
-		minr=0.00198617;
 		heading=-14;
 		tilt=4;
 		angle=6;
 		fov=35;
 		gstride=586570;
 		viewobj=Universe.1.Galaxy.1.System.1.Planet.1;
+	}
+	View{
+		height=3054.57 ft;
+		heading=-7;
+		minr=0.00198617;
+		radius=0.00198675;
 	}
 	Universe {
 		Galaxy(51000) {
@@ -113,10 +118,10 @@ Scene() {
 						Color(0.44,0.38,0.36));
 					image("E1907",BLEND|DECAL|GRAY|NORM|REPLACE|TMP,256,256,noise(SIMPLEX|SQR|UNS,0.89,7.36,0,0.54,2.2,0.95,0));
 					Surface{
-						terrain=rocks(3,1e-06,1.849,0.05,0.2,0.1,0.222,noise(GRADIENT|NABS|SQR,1.07,7.76,0.19,0.55,1.98,0.41,-0.4,0,0,0),0,0,0,0)
+						terrain=rocks(2,1e-05,1.5,0.05,0.2,0.1,0.222,noise(GRADIENT|NABS|SQR,1.07,7.76,0.19,0.55,1.98,0.41,-0.4,0,0,0),0,0,0,0)
 								[Texture("P17364",LINEAR|NORM|TEX,2.09715e+06,2,1,0.194849,1,2,1,0,0.00380776,0.00145584,0.0493973,0.0541927)+Texture("E1907",BUMP,1.04858e+06,1,0,0,12,2,0.5,0,0,0,0,0.1)
 								]								snow(-0.7,0.14,0.57,0.17,1,0.82)
-								
+								gullies(SCALE|FAST,10,4,1,4,1,0.25,2,1,0.2,1,0,1)
 								Texture("mars",TEX,1,2,1.75,0,1,2,0.5,0,0,0,0,0)+
 								Texture("dessert",NORM|TEX,537.269,2,1,1.22224,1,2,0.5,0,0.05552,0.4,0.23808,0.61904)+
 								Texture("Shist1",BUMP|LINEAR,65536,3.68256,1,0,3,2,0.5,0,0,0,0,0)+Z(craters(ID4,4,0.000622518,0.2,0,0.1,0.02,1,1,0.1,0.5,0.8,0.61,0.42,0,0.5,0)

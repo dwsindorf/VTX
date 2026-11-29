@@ -664,6 +664,13 @@ public:
 class Sky : public Shell
 {
 public:
+	// can stars show through the sky (from inside it)? Set by star_test()
+	// each frame the sky is drawn from inside (the viewobj's); the galaxy
+	// night sky (seconds to build) is skipped while it can't be seen
+	enum { STARS_UNKNOWN, STARS_VISIBLE, STARS_HIDDEN };
+	static int stars_state;
+	void star_test();
+	static bool in_sky();       // the viewer is inside its planet's (enabled) sky
 	Color 	   twilite_color;
 	Color 	   halo_color;
 	Color 	   night_color;

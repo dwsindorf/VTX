@@ -3249,6 +3249,14 @@ void Galaxy::render()
 //-------------------------------------------------------------
 void Galaxy::render_object()
 {
+	// in a planet's sky that covers it everywhere (day): not drawn, and its
+	// night sky not built (march_sky/compose_sky: seconds) - see
+	// Sky::star_test(). Not tested yet (the first frame there): drawn, but
+	// a night sky that needs building waits for the test (next frame)
+	bool insky=Sky::in_sky();
+	if(insky && Sky::stars_state==Sky::STARS_HIDDEN)
+		return;
+	bool defer=insky && Sky::stars_state==Sky::STARS_UNKNOWN;
 	set_ref();
 	set_point();
 	TheScene->pushMatrix();
@@ -3260,7 +3268,11 @@ void Galaxy::render_object()
 	// StarTree::update_sky()); outside: the volumetric model
 	stars->make_current();
 	stars->scale();
-	bool sky=Render.draw_shaded() && stars->update_sky();
+	bool sky=Render.draw_shaded() && stars->update_sky(!defer);
+	if(stars->sky_deferred){ // (built next frame if star_test() finds it shows)
+		TheScene->popMatrix();
+		return;
+	}
 
 	stars->set_render_fg(stars->inside());
 	stars->set_render_bg(true);
@@ -11046,12 +11058,65 @@ void Sky::render_object()
 	if(TheScene->backside() || inside()){
 		map->frontface=GL_BACK;
 		Shell::render_object();
+		if(inside())
+			star_test();
 	}
 	else if(outside()){
 		map->frontface=GL_FRONT;
 		Shell::render_object();
 	}
 	glDepthMask(GL_TRUE);
+}
+
+//-------------------------------------------------------------
+// night sky visibility test (see Sky::stars_state)
+// - the sky (sky.back.frag) blends itself over the background (stars) with
+//   its output alpha (a: day/twilight/night, height in the atmosphere,
+//   view direction, density, haze). Drawn again with no color writes, an
+//   alpha test keeping a < STARS_ALPHA and an occlusion query, the samples
+//   passed are the pixels a star could show in. None: the galaxy skips its
+//   night sky (Galaxy::render_object()), the next frame on. Looking down
+//   at the ground (no sky in view) gives none too
+// - only the main view of the viewer's own sky: not the reflection (sky
+//   view) or picking passes
+//-------------------------------------------------------------
+#define STARS_ALPHA 0.998f
+int Sky::stars_state=Sky::STARS_UNKNOWN;
+extern void request_extra_frame(); // (SceneClass.cpp)
+
+void Sky::star_test(){
+	Orbital *p=getParent();
+	if(p!=TheScene->viewobj || View::sky_view || TheScene->select_mode()
+			|| !Render.draw_shaded())
+		return;
+	static GLuint query=0;
+	if(!query)
+		glGenQueries(1,&query);
+	GLboolean cm[4];
+	glGetBooleanv(GL_COLOR_WRITEMASK,cm);
+	glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);
+	glEnable(GL_ALPHA_TEST);
+	glAlphaFunc(GL_LESS,STARS_ALPHA);
+	glBeginQuery(GL_SAMPLES_PASSED,query);
+	Shell::render_object();
+	glEndQuery(GL_SAMPLES_PASSED);
+	glDisable(GL_ALPHA_TEST);
+	glColorMask(cm[0],cm[1],cm[2],cm[3]);
+	GLuint n=0;
+	glGetQueryObjectuiv(query,GL_QUERY_RESULT,&n);
+	int state=n>0?STARS_VISIBLE:STARS_HIDDEN;
+	if(state==STARS_VISIBLE && stars_state!=STARS_VISIBLE)
+		request_extra_frame(); // draw the night sky now (it was skipped)
+	stars_state=state;
+}
+
+// the viewer is inside its planet's sky (so star_test() runs)
+bool Sky::in_sky(){
+	ObjectNode *v=TheScene->viewobj;
+	if(!v || (v->type()!=ID_PLANET && v->type()!=ID_MOON))
+		return false;
+	Sky *sky=((Orbital*)v)->get_sky();
+	return sky && sky->isEnabled() && sky->inside();
 }
 
 //-------------------------------------------------------------

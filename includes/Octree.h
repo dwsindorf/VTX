@@ -333,7 +333,8 @@ public:
 
 	void sky_invalidate()	{ sky_dirty=true; sky_dtab_ok=false;}
 	void ensure_dust_table();
-	bool update_sky();
+	bool update_sky(bool build=true);
+	bool   sky_deferred;  // update_sky(false) needed to build (march_sky), didn't
 	void march_sky();
 	void compose_sky();
 	void render_band();

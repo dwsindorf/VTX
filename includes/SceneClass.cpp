@@ -77,6 +77,14 @@ static int render_settle=0;
 extern	void rebuild_scene_tree();
 extern	void select_tree_node(NodeIF *n);
 extern	void request_redraw();	// force the canvas to repaint now (wx/VtxScene.cpp)
+// one more frame (with nothing else changed): something drawn this frame
+// found the frame needs redrawing (e.g. Sky::star_test(): stars now show)
+void request_extra_frame(){
+	// (2: this frame's end counts one down)
+	if(render_settle<2)
+		render_settle=2;
+	request_redraw();
+}
 
 //********* functions called from GLglue.cpp (GLUT) ************
 
@@ -952,6 +960,7 @@ void Scene::save(FILE *fp)
 void Scene::open(char *fn)
 {
 	cout<<"Open"<<endl;
+	Sky::stars_state=Sky::STARS_UNKNOWN; // (a new scene: test its sky again)
 	// Suspend for the whole parse/rebuild: model->parse() below tears down
 	// and replaces the entire object tree, but sceneDialog's "selected" node
 	// and each tab's cached object pointer aren't resynced to the new tree
