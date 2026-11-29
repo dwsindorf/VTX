@@ -140,6 +140,17 @@ public:
 	double gstride;
 	double astride;
 	double rstride;  // no surface (a galaxy): step as a fraction of the distance to the center (, and . halve, double it)
+	// user step speed: multiply the horizontal and vertical steps the
+	// strides above give (1: the scene's own). Set by the , . ; keys and
+	// the Motion controls in the scene tabs. Not saved with views, so
+	// restoring a view (or Reset) doesn't undo or replace them
+	double hmul;
+	double vmul;
+	void   set_hmul(double m);
+	void   set_vmul(double m);
+	void   reset_speed();
+	double hstep_distance(); // distance a horizontal step moves now
+	double vstep_distance(); // distance a vertical step moves now
 
 	double speed;
 	double view_step;
@@ -187,6 +198,9 @@ public:
 	// Set by EffectsMgr::update_skyview(). While sky_view is true every
 	// project()/perspective() call builds the sky view instead.
 	static bool   sky_view;
+	// a turn key (left/right arrow) is held down: set each frame by the
+	// GUI. While it is, forward steps don't level the bank
+	static bool   turn_held;
 	static double sky_tilt;   // degrees
 	static double sky_fx;     // 1/tan(horizontal half angle)
 	static double sky_fy;     // 1/tan(vertical half angle)

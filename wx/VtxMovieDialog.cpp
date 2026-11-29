@@ -11,6 +11,8 @@
 #include "SceneClass.h"
 #include "FrameClass.h"
 #include "VtxScene.h"
+#include <wx/filename.h>
+#include <wx/process.h>
 
 // define all resource ids here
 enum {
@@ -43,10 +45,18 @@ void VtxMovieDialog::Stop(){
 
 }
 void VtxMovieDialog::OnClear(wxCommandEvent &event) {
-	TheScene->views_rewind();
-	TheScene->movie_clip();
-	TheScene->movie->free();
-	TheScene->delete_frames();
+	// back to the start of the recorded path (if there is one, else stay
+	// put). Not views_rewind(): that goes to the first view in the scene's
+	// view history (e.g. the first view saved in the scene file), which can
+	// be somewhere else entirely. Then set minr for the new position (as
+	// each adapt does) and recompute the steps from it
+	Scene *s=TheScene;
+	s->movie_clip();
+	s->movie->free();
+	s->delete_frames();
+	if(s->viewobj)
+		s->viewobj->set_scene();
+	s->auto_stride();
 }
 
 //TheScene->movie_open();
@@ -180,10 +190,11 @@ bool VtxMovieDialog::Create(wxWindow *parent, wxWindowID id,
 
 	char moviedir[MAXSTR];
 	TheScene->make_movie_dir(moviedir);
-	m_last_path=wxString(moviedir)+"/movie/movie.spx";
-	m_last_movie=wxString(moviedir)+"/Videos/movie.mp4";
+	// full paths with Windows separators (FileUtil and the file dialogs)
+	m_last_path=wxString(moviedir)+File.separator+"movie.spx";
+	m_last_movie=wxString(moviedir)+File.separator+"movie.mp4";
 
-	m_last_ext==FILE_MP4;
+	m_last_ext=FILE_MP4;
 
 	wxBoxSizer *topSizer = new wxBoxSizer(wxVERTICAL);
 
@@ -283,29 +294,21 @@ void VtxMovieDialog::Invalidate() {
 }
 
 void VtxMovieDialog::OnLoadPath(wxCommandEvent &event) {
-	char filename[256];
-    char dir[256];
-    filename[0]=0;
-	File.getFilePath((char*)m_last_path.ToAscii(),dir);
-	File.getFileName((char*)m_last_path.ToAscii(), filename);
-
-    wxString ext("*");
+	// m_last_path is a full path: the dialog starts in its folder
+	wxFileName last(m_last_path);
     wxFileDialog dialog
                  (
                     this,
                     _T("Open Movie Path"),
-                    wxString(dir),
-                    wxString(filename),
+                    last.GetPath(),
+                    last.GetFullName(),
 					_T("*.spx"),
 					wxFD_OPEN
                   );
     if (dialog.ShowModal() == wxID_OK) {
     	char path[256];
         strcpy(path, dialog.GetPath().ToAscii());
-        File.getFilePath(path, dir);
-        File.getFileName(path, filename);
-        File.addToPath(dir,filename);
-        m_last_path=wxString(dir);
+        m_last_path=dialog.GetPath();
     	vtxScene->open_scene(path);
     	TheScene->movie_open(path);
     	vtxScene->rebuild_all();
@@ -313,26 +316,19 @@ void VtxMovieDialog::OnLoadPath(wxCommandEvent &event) {
 }
 
 void VtxMovieDialog::OnSavePath(wxCommandEvent &event) {
-	char filename[256];
-    char dir[256];
-    filename[0]=0;
-	File.getFilePath((char*)m_last_path.ToAscii(),dir);
-	File.getFileName((char*)m_last_path.ToAscii(), filename);
-
-    wxString ext("*");
+	wxFileName last(m_last_path);
     wxFileDialog dialog
                  (
                     this,
                     _T("Save Movie Path"),
-                    wxString(dir),
-                    wxString(filename),
+                    last.GetPath(),
+                    last.GetFullName(),
 					_T("*.spx"),
                     wxFD_SAVE
                   );
     if (dialog.ShowModal() == wxID_OK) {
-    	strcpy(filename, dialog.GetFilename().ToAscii());
-    	File.getFileName(filename,filename);
-    	m_last_path=wxString(filename);
+    	char filename[256];
+        m_last_path=dialog.GetPath();
         strcpy(filename, dialog.GetPath().ToAscii());
         TheScene->movie_save(filename);
     }
@@ -347,20 +343,32 @@ wxWindow *VtxMovieDialog::test(wxWindow *w){
 	panel->SetSizerAndFit(hline);
     return panel;
 }
-void VtxMovieDialog::OnPlayMovie(wxCommandEvent &event) {
-	char filename[256];
-    char dir[256];
-    filename[0]=0;
-	File.getFilePath((char*)m_last_movie.ToAscii(),dir);
-	File.getFileName((char*)m_last_movie.ToAscii(), filename);
+//-------------------------------------------------------------
+// VideoProcess: ffmpeg run by OnSaveMovie (in the background, no console)
+// - says when it's finished: the video file, or that it failed
+//-------------------------------------------------------------
+class VideoProcess : public wxProcess {
+	wxString path;
+public:
+	VideoProcess(const wxString &p) : wxProcess(), path(p) {}
+	void OnTerminate(int pid, int status) {
+		if(status==0)
+			wxMessageBox("Saved "+path,"Save Video",wxOK|wxICON_INFORMATION);
+		else
+			wxMessageBox(wxString::Format("ffmpeg failed (exit code %d) making ",status)+path,
+				"Save Video",wxOK|wxICON_ERROR);
+		delete this;
+	}
+};
 
-    wxString ext("*");
+void VtxMovieDialog::OnPlayMovie(wxCommandEvent &event) {
+	wxFileName last(m_last_movie);
     wxFileDialog dialog
                  (
                     this,
                     _T("Play Video"),
-                    wxString(dir),
-                    wxString(filename),
+                    last.GetPath(),
+                    last.GetFullName(),
 					_T("*.mp4;*.avi"),
 					wxFD_OPEN
                   );
@@ -369,41 +377,69 @@ void VtxMovieDialog::OnPlayMovie(wxCommandEvent &event) {
     	wxWindow *w=dialog.GetExtraControl();
     	wxCheckBox *testbtn=(wxCheckBox*)dialog.FindWindowById(ID_TEST_CHECK,w);
     	bool testval=testbtn->IsChecked();
+    	m_last_movie=dialog.GetPath();
         wxString cmd=wxString("ffplay -fast ");
         if(testval)
         	cmd+=wxString("-autoexit ");
-        cmd+=dialog.GetPath().ToAscii();
-        wxExecute(cmd);
+        cmd+=wxString("\"")+dialog.GetPath()+wxString("\"");
+        // no ffplay (it isn't always installed with ffmpeg): the default
+        // player (and no error box from wxExecute about it)
+        long pid=0;
+        {
+        	wxLogNull nolog;
+        	pid=wxExecute(cmd,wxEXEC_ASYNC|wxEXEC_HIDE_CONSOLE);
+        }
+        if(!pid)
+        	wxLaunchDefaultApplication(dialog.GetPath());
     }
 }
 
 void VtxMovieDialog::OnSaveMovie(wxCommandEvent &event) {
-	char filename[256];
-    char dir[256];
-    filename[0]=0;
-	File.getFilePath((char*)m_last_movie.ToAscii(),dir);
-	File.getFileName((char*)m_last_movie.ToAscii(), filename);
-
-    wxString ext("*");
-    ext+="mp4";
+	wxFileName last(m_last_movie);
     wxFileDialog dialog
                  (
                     this,
                     _T("Save Video File"),
-                    wxString(dir),
-                    wxString(filename),
+                    last.GetPath(),
+                    last.GetName(),
 					_T("MPEG *.mp4|*.mp4|AVI *.avi|*.avi"),
                     wxFD_SAVE
                   );
     dialog.SetFilterIndex(m_last_ext==FILE_MP4?0:1);
     if (dialog.ShowModal() == wxID_OK) {
-        strcpy(filename, dialog.GetFilename().ToAscii());
-        File.getFileName(filename,filename);
         m_last_ext=dialog.GetFilterIndex()==0?FILE_MP4:FILE_AVI;
-        m_last_movie=wxString(filename);
-        ext=(m_last_ext==FILE_MP4)?wxString(".mp4"):wxString(".avi");
-        wxString path=dialog.GetDirectory()+FileUtil::separator+filename+ext;
-        wxString cmd=wxString("ffmpeg -y -i ")+wxString(dir)+wxString("/movie/frame_%05d.jpg")+wxString(" -c:v libx264 -crf 19 -framerate 20 ")+path;
-        wxExecute(cmd);
+        wxFileName out(dialog.GetPath());
+        out.SetExt(m_last_ext==FILE_MP4?"mp4":"avi");
+        m_last_movie=out.GetFullPath();
+
+        // the frames Record saved (Scene::save_frame)
+        char frames[MAXSTR];
+        if(!TheScene->make_movie_dir(frames)){
+        	wxMessageBox("No Movies folder","Save Video",wxOK|wxICON_ERROR,this);
+        	return;
+        }
+        wxString in=wxString(frames)+FileUtil::separator+TheScene->movie_name()
+        	+FileUtil::separator+"frame_%05d.jpg";
+        // -framerate is an input option (before -i). H.264 needs even
+        // sizes (the window may be odd), so round down to even
+        wxString cmd=wxString("ffmpeg -y -framerate 20 -i \"")+in+wxString("\"")
+        	+wxString(" -vf scale=trunc(iw/2)*2:trunc(ih/2)*2");
+        if(m_last_ext==FILE_MP4)
+        	cmd+=wxString(" -c:v libx264 -crf 19 -pix_fmt yuv420p");
+        else
+        	cmd+=wxString(" -c:v mpeg4 -q:v 2");
+        cmd+=wxString(" \"")+m_last_movie+wxString("\"");
+        // no console window; say when it's done (it runs in the background)
+        VideoProcess *proc=new VideoProcess(m_last_movie);
+        long pid=0;
+        {
+        	wxLogNull nolog;
+        	pid=wxExecute(cmd,wxEXEC_ASYNC|wxEXEC_HIDE_CONSOLE,proc);
+        }
+        if(!pid){
+        	delete proc;
+        	wxMessageBox("Could not run ffmpeg (is it installed and on the PATH?)\n"+cmd,
+        		"Save Video",wxOK|wxICON_ERROR,this);
+        }
     }
 }

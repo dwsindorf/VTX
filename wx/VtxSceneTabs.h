@@ -32,6 +32,11 @@ protected:
 	SliderCtrl *RateSlider;
 	SliderCtrl *FOVSlider;
 	SliderCtrl *ApproachSlider;
+	SliderCtrl *HSpeedSlider;
+	SliderCtrl *VSpeedSlider;
+	wxChoice *m_hspeed_scale;
+	wxChoice *m_vspeed_scale;
+	bool speed_drag; // a Motion slider is being dragged
 	SliderCtrl *LODSlider;
 	SliderCtrl *GeomSlider;
 
@@ -110,6 +115,8 @@ public:
 		delete RateSlider;
 		delete FOVSlider;
 		delete ApproachSlider;
+		delete HSpeedSlider;
+		delete VSpeedSlider;
 		delete LODSlider;
 		delete ColorAmpSlider;
 		delete NormalAmpSlider;
@@ -135,6 +142,15 @@ public:
 	int showMenu(bool);
 
 	void updateControls();
+	void updateSpeed();
+	void OnHSpeedSlider(wxScrollEvent& event);
+	void OnHSpeedText(wxCommandEvent& event);
+	void OnVSpeedSlider(wxScrollEvent& event);
+	void OnVSpeedText(wxCommandEvent& event);
+	void OnHSpeedScale(wxCommandEvent& event);
+	void OnVSpeedScale(wxCommandEvent& event);
+	void OnSpeedReset(wxCommandEvent& event);
+	void OnUpdateSpeed(wxUpdateUIEvent& event);
 	void setTime();
 	void getTime();
 	void setRate();

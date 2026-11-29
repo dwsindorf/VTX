@@ -194,6 +194,7 @@ int KeyIF::standard_key(unsigned &state, unsigned key)
         break;
     case KEY_CMND_MV_RST:
         TheScene->view->reset_stride();
+        TheScene->view->reset_speed();
 		if(!TheScene->sidestep()){
 			TheScene->view->pitch=0;
 			TheScene->view->view_tilt=-15;

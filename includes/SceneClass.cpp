@@ -840,6 +840,7 @@ void Scene::reset()
 	elevation=0.0;
 	resolution=2.0;
 	height=0.0;
+	hmul=vmul=1; // a new scene starts at its own step speeds
 	selobj=viewobj=shadowobj=localobj=groupobj=focusobj=rootobj=0;
 	Renderer::reset();
 	exprs.free();
@@ -1245,7 +1246,7 @@ void Scene::frames_ss()
 	frame_index=0;
 	NameSym *sym=frame_files[frame_index];
 	if(sym)
-		showJpegFile(sym->name());
+		{showJpegFile(sym->name()); swap_buffers();} // show it (no render follows)
 	TheScene->set_changed_movie();
 }
 
@@ -1257,7 +1258,7 @@ void Scene::frames_se()
 	frame_index=frame_files.size-1;
 	NameSym *sym=frame_files[frame_index];
 	if(sym)
-		showJpegFile(sym->name());
+		{showJpegFile(sym->name()); swap_buffers();} // show it (no render follows)
 	TheScene->set_changed_movie();
 }
 
@@ -1271,7 +1272,7 @@ void Scene::frames_decr()
 	frame_index--;
 	NameSym *sym=frame_files[frame_index];
 	if(sym)
-		showJpegFile(sym->name());
+		{showJpegFile(sym->name()); swap_buffers();} // show it (no render follows)
 	set_changed_movie();
 }
 
@@ -1285,7 +1286,7 @@ void Scene::frames_incr()
 	frame_index++;
 	NameSym *sym=frame_files[frame_index];
 	if(sym)
-		showJpegFile(sym->name());
+		{showJpegFile(sym->name()); swap_buffers();} // show it (no render follows)
 	set_changed_movie();
 }
 
@@ -1301,7 +1302,12 @@ void Scene::save_frame()
 		sprintf(fn,"frame_%-0.5d.jpg",frame_index);
 		File.addToPath(dir,fn);
     	printf("saving %s\n",dir);
+    	// the frame just rendered (not swapped yet): the back buffer. The
+    	// front buffer is the previous frame, and can read back black
+    	extern GLenum read_pixels_buffer;
+    	read_pixels_buffer=GL_BACK;
     	writeJpegFile(dir,Render.image_quality());
+    	read_pixels_buffer=GL_FRONT;
 	}
 }
 
@@ -2558,12 +2564,19 @@ void Scene::animate()
 	    	return;
 	    }
 	    else if(playing()&&jplay()){
+			// saved frames at the video's frame rate (20/s, as OnSaveMovie
+			// encodes them), not at every timer tick
+			static double last_show=0;
+			double now=(double)clock()/CLOCKS_PER_SEC;
+			if(now-last_show<1.0/20)
+				return;
+			last_show=now;
 			if(reverse()){
 				if(frame_index>=1){
 					frame_index--;
 					NameSym *sym=frame_files[frame_index];
 					if(sym)
-						showJpegFile(sym->name());
+						{showJpegFile(sym->name()); swap_buffers();} // show it (no render follows)
 				}
 				else
 					pause();
@@ -2573,7 +2586,7 @@ void Scene::animate()
 					frame_index++;
 					NameSym *sym=frame_files[frame_index];
 					if(sym)
-						showJpegFile(sym->name());
+						{showJpegFile(sym->name()); swap_buffers();} // show it (no render follows)
 				}
 				else
 					pause();
@@ -2757,6 +2770,17 @@ void Scene::render()
 		    draw_string(HDR1_COLOR,"------- adapt -------------------");
 		if(changed_detail() || moved())
 			set_action("Adapting");
+		// the placement table (rocks, craters, plants ..) keeps every cell
+		// evaluated, so it grows as the view moves over new terrain: ~120K
+		// placements (~30 MB) per adapt moving fast over small rocks. Free it
+		// when it gets big, as a rebuild does: the cells still needed are
+		// remade the same way when next evaluated. (Map::render_objects()
+		// does this too, at 4M, but only for layers that draw objects)
+		{
+			const long long MAX_PLACEMENTS=6000000;
+			if(PlacementMgr::entries>MAX_PLACEMENTS)
+				PlacementMgr::free_htable();
+		}
 		adapt();
 		set_action("Rendering");
     	adapt_time=(double)(clock() - start)/CLOCKS_PER_SEC;

@@ -49,6 +49,7 @@ NameList<DoubleSym*> Units(units,sizeof(units)/sizeof(DoubleSym));
 double View::dflt_fov=35;
 double View::dflt_cellsize=3.0;
 bool   View::sky_view=false;
+bool   View::turn_held=false;
 double View::sky_tilt=0;
 double View::sky_fx=1;
 double View::sky_fy=1;
@@ -122,6 +123,7 @@ void View::reset()
 	view_step=2.0;
 	zoom=vstride=hstride=1;
 	rstride=0.05;
+	hmul=vmul=1;
 	zfar=1000;
 	znear=0.001;
 	gstride=0.1*LY;
@@ -165,6 +167,8 @@ void View::reset(View *v)
 	hstride=v->hstride;
 	vstride=v->vstride;
 	rstride=v->rstride;
+	hmul=v->hmul;
+	vmul=v->vmul;
 	astride=v->astride;
 
 	gpoint=v->gpoint;
@@ -1309,7 +1313,7 @@ void View::move_down()
 void View::move_backward()
 {
 	if(cartesion()){
-		spoint=spoint-Point(P360(heading+180),pitch,gstride).rectangular();
+		spoint=spoint-Point(P360(heading+180),pitch,gstride*hmul).rectangular();
     } else {
 		if(radius==0)
 			radius=1e-6;
@@ -1329,7 +1333,7 @@ void View::move_backward()
 void View::move_forward()
 {
 	if(cartesion()){
-		spoint=spoint+Point(P360(heading+180),pitch,gstride).rectangular();
+		spoint=spoint+Point(P360(heading+180),pitch,gstride*hmul).rectangular();
     } else {
 		if(radius==0)
 			radius=1e-6;
@@ -1339,7 +1343,13 @@ void View::move_forward()
 		phi+=d*sin(RPD*heading);
 		radius+=delv*sin(RPD*pitch);
 		adjust_view();
-		if(view_skew>=astride)
+		// level the bank a step at a time, but not while a turn key is
+		// held: the key's auto-repeat only starts after a delay (~0.5s),
+		// so the bank from the first press would level out before the
+		// repeats bank it again
+		if(turn_held)
+			;
+		else if(view_skew>=astride)
 		    view_skew-=astride;
 		else if(view_skew<=-astride)
 		    view_skew+=astride;
@@ -1453,7 +1463,9 @@ void View::auto_delv() {
 		// no surface (a galaxy seen from space): a fraction of the distance
 		// to its center per step (rstride: 5%, so a view from far out gets
 		// there; , and . halve and double it, for small steps close in)
-		delv = zoom * rstride * radius;
+		delv = zoom * std::min(std::max(rstride*vmul,1e-4),0.5) * radius;
+	if(minr)
+		delv*=vmul;
 	//cout<<" vstride:"<<vstride<<" radius:"<<radius<<" minr:"<<minr<<" minh:"<<minh<<" delv:"<<delv/MILES<<endl;
 }
 
@@ -1463,6 +1475,9 @@ void View::auto_delh()
 		delh=zoom*hstride*(1.0-exp(-(radius-minr)/minr)+1000*minh)/minr;
 	else if(!minr) // no surface (a galaxy): degrees around it per step
 		delh=zoom*hstride*2.0;
+	else
+		return;
+	delh*=hmul;
 	//cout<<" hstride:"<<hstride<<" radius:"<<radius<<" minr:"<<minr<<" minh:"<<minh<<" zoom:"<<zoom<<" delh:"<<delh<<endl;
 }
 
@@ -1482,32 +1497,56 @@ void View::auto_stride()
 	auto_delh();
 }
 
+void View::set_hmul(double m)
+{
+	hmul=std::min(std::max(m,1e-9),1e9);
+	auto_delh();
+	set_moved();
+}
+void View::set_vmul(double m)
+{
+	vmul=std::min(std::max(m,1e-9),1e9);
+	auto_delv();
+	set_moved();
+}
+// back to the scene's own steps
+void View::reset_speed()
+{
+	hmul=vmul=1;
+	auto_stride();
+}
+// distance a step moves now (scene units). A horizontal step turns delh
+// degrees around the view object (or moves gstride in a cartesian view)
+double View::hstep_distance()
+{
+	if(cartesion())
+		return gstride*hmul;
+	return delh*RPD*radius;
+}
+double View::vstep_distance()
+{
+	if(cartesion())
+		return gstride*hmul;
+	return delv;
+}
+
+// . and , keys: double or halve the step speed
 void View::increase_hstride()
 {
-	gstride*=2;
-	hstride*=2;
-	auto_delh();
+	set_hmul(2*hmul);
 }
 void View::decrease_hstride()
 {
-	gstride*=0.5;
-	hstride*=0.5;
-	auto_delh();
+	set_hmul(0.5*hmul);
 }
 
 void View::increase_vstride()
 {
-	gstride*=2;
-	vstride*=2;
-	rstride=std::min(2*rstride,0.5);
-	auto_delv();
+	set_vmul(2*vmul);
 }
 void View::decrease_vstride()
 {
-	gstride*=0.5;
-	vstride*=0.5;
-	rstride=std::max(0.5*rstride,1e-4);
-	auto_delv();
+	set_vmul(0.5*vmul);
 }
 
 //-------------------------------------------------------------

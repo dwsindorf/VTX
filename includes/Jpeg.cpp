@@ -13,6 +13,12 @@
 
 extern void  restore_context();
 
+// buffer readPixels reads: GL_FRONT (what's on screen, after a swap) or
+// GL_BACK (a frame just rendered, before its swap - see Scene::save_frame).
+// Reading the front buffer of a window isn't reliable on composited
+// desktops (it can come back black), so use GL_BACK where the frame is new
+GLenum read_pixels_buffer=GL_FRONT;
+
 //************************************************************
 //write image to the frame buffer
 //************************************************************
@@ -83,10 +89,15 @@ GLubyte *readPixels(int &image_width, int &image_height) {
 	glPixelStorei(GL_PACK_ROW_LENGTH, 0);
 	glPixelStorei(GL_PACK_SKIP_ROWS, 0);
 	glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
-	glReadBuffer(GL_FRONT);
+	// the window's own buffer (not an FBO left bound by a render pass)
+	GLint read_fbo=0;
+	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fbo);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+	glReadBuffer(read_pixels_buffer);
 
 	glReadPixels(0, 0, image_width, image_height, GL_RGB, GL_UNSIGNED_BYTE,
 			bits);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo);
 
 	// row invert image
 

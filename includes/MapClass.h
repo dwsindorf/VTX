@@ -108,6 +108,10 @@ public:
 
 	int callLists[LISTTYPES][MAXLISTS];
 	VtxBatch *batches[LISTTYPES][MAXLISTS]; // vertex buffers that replace the call lists
+	double last_view[5];  // view orientation at the last adapt call (turning test)
+	int    skip_left;     // frames that may still skip adapting (moving, set by the last adapt)
+	int    skipped;       // frames skipped since the last adapt
+	bool   stale;         // the mesh is from an earlier frame (adapt skipped)
     bool tid_lists[LISTTYPES];
 	Bounds  vbounds;
 	Bounds  rbounds;
@@ -296,6 +300,7 @@ public:
 	void 			set_face_distance();
 	double          height(double t, double p);
 	double          elevation(double t, double p);
+	bool            surface_ht(double t, double p, double &z); // drawn mesh height (Ht units) at t,p
 	MapNode        *locate(double t, double p);
 	MapNode        *makenode(MapNode * parent, uint t, uint p);
 	MapNode        *makenode(MapNode * parent, double t, double p);

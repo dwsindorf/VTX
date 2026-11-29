@@ -240,6 +240,7 @@ public:
 	void set_movie_mode()		{ BIT_ON(vmode,MOVIE);set_function(MOVIE);}
 	void set_views_mode()		{ BIT_OFF(vmode,MOVIE);set_function(VIEWS);}
 	int movie_mode()			{ return (vmode&MOVIE)?1:0;}
+	int capturing()				{ return movie_mode() && jsave();} // saving movie frames: full quality
 	int views_mode()			{ return (vmode&MOVIE)?0:1;}
 	int function()              { return vmode & FUNCTION;}
 	void set_function(int i)    { BIT_OFF(vmode,FUNCTION);BIT_ON(vmode,i);}

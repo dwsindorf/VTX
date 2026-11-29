@@ -96,8 +96,27 @@ enum {
     ID_ADAPT_CURVATURE,
     ID_ADAPT_BACKFACING,
     ID_ADAPT_CLIPPED,
+    ID_HSPEED_SLDR,
+    ID_HSPEED_TEXT,
+    ID_VSPEED_SLDR,
+    ID_VSPEED_TEXT,
+    ID_SPEED_RESET,
+    ID_HSPEED_SCALE,
+    ID_VSPEED_SCALE,
 
 };
+
+// Motion control scales (step distance = slider value x scale)
+static const struct { const char *name; double dist; } speed_scales[]={
+	{"x0.01 ft",0.01*FEET},{"x0.1 ft",0.1*FEET},{"x1 ft",FEET},
+	{"x10 ft",10*FEET},{"x100 ft",100*FEET},{"x1000 ft",1000*FEET},
+	{"x1 mi",MILES},{"x10 mi",10*MILES},{"x100 mi",100*MILES},
+	{"x1000 mi",1e3*MILES},{"x10^4 mi",1e4*MILES},{"x10^5 mi",1e5*MILES},
+	{"x10^6 mi",1e6*MILES},{"x10^7 mi",1e7*MILES},{"x10^8 mi",1e8*MILES},
+	{"x0.1 ly",0.1*LY},{"x1 ly",LY},{"x10 ly",10*LY},{"x100 ly",100*LY},
+	{"x1000 ly",1e3*LY},{"x10^4 ly",1e4*LY},{"x10^5 ly",1e5*LY},
+};
+#define NSPEED_SCALES ((int)(sizeof(speed_scales)/sizeof(speed_scales[0])))
 
 IMPLEMENT_CLASS(VtxSceneTabs, wxNotebook )
 
@@ -232,6 +251,15 @@ EVT_BUTTON(ID_CLEAR_TMPS,VtxSceneTabs::OnClearTmps)
 EVT_RADIOBOX(ID_MERGE_MODE, VtxSceneTabs::OnMergeMode)
 EVT_UPDATE_UI(ID_MERGE_MODE, VtxSceneTabs::OnUpdateMergeMode)
 
+EVT_COMMAND_SCROLL(ID_HSPEED_SLDR,VtxSceneTabs::OnHSpeedSlider)
+EVT_TEXT_ENTER(ID_HSPEED_TEXT,VtxSceneTabs::OnHSpeedText)
+EVT_COMMAND_SCROLL(ID_VSPEED_SLDR,VtxSceneTabs::OnVSpeedSlider)
+EVT_TEXT_ENTER(ID_VSPEED_TEXT,VtxSceneTabs::OnVSpeedText)
+EVT_BUTTON(ID_SPEED_RESET,VtxSceneTabs::OnSpeedReset)
+EVT_CHOICE(ID_HSPEED_SCALE,VtxSceneTabs::OnHSpeedScale)
+EVT_CHOICE(ID_VSPEED_SCALE,VtxSceneTabs::OnVSpeedScale)
+EVT_UPDATE_UI(ID_HSPEED_SLDR, VtxSceneTabs::OnUpdateSpeed)
+
 
 END_EVENT_TABLE()
 
@@ -258,6 +286,7 @@ bool VtxSceneTabs::Create(wxWindow* parent,
 
 	wxNotebookPage *page=new wxPanel(this,wxID_ANY);
 	changing=true;
+	speed_drag=false;
     AddDisplayTab(page);
     AddPage(page,wxT("Display"),true);
 
@@ -760,6 +789,46 @@ void VtxSceneTabs::AddDisplayTab(wxWindow *panel){
 	boxSizer->Add(view_ctrls, 0, wxALIGN_LEFT|wxALL,0);
 	view_ctrls->SetMinSize(wxSize(TABS_WIDTH-TABS_BORDER,-1));
 
+	// step speed: the distance a step moves now (it changes with the
+	// height), as a value times the scale picked in the pulldown, like the
+	// time controls. Setting it scales the scene's own steps to give that
+	// distance here. Also the , . and ; keys
+	wxBoxSizer* motion_ctrls = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Motion"));
+
+	wxString scales[NSPEED_SCALES];
+	for(int i=0;i<NSPEED_SCALES;i++)
+		scales[i]=speed_scales[i].name;
+
+	hline = new wxBoxSizer(wxHORIZONTAL);
+	HSpeedSlider=new SliderCtrl(panel,ID_HSPEED_SLDR,"Horiz",LABEL,VALUE,180);
+	HSpeedSlider->setRange(1,10);
+	HSpeedSlider->slider->SetToolTip("Distance a horizontal step moves now "
+		"(times the scale at the right). It changes with the height; the . "
+		"and , keys double and halve it");
+	hline->Add(HSpeedSlider->getSizer(),0,wxALIGN_CENTER_VERTICAL|wxALL,0);
+	m_hspeed_scale=new wxChoice(panel,ID_HSPEED_SCALE,wxDefaultPosition,wxSize(90,-1),NSPEED_SCALES,scales);
+	m_hspeed_scale->SetSelection(2);
+	hline->Add(m_hspeed_scale,0,wxALIGN_CENTER_VERTICAL|wxLEFT,0);
+	wxButton *reset=new wxButton(panel,ID_SPEED_RESET,"Reset",wxDefaultPosition,wxSize(60,-1));
+	reset->SetToolTip("Back to the scene's own step speeds (also the ; key)");
+	hline->Add(reset,0,wxALIGN_CENTER_VERTICAL|wxLEFT,5);
+	motion_ctrls->Add(hline);
+
+	hline = new wxBoxSizer(wxHORIZONTAL);
+	VSpeedSlider=new SliderCtrl(panel,ID_VSPEED_SLDR,"Vert",LABEL,VALUE,180);
+	VSpeedSlider->setRange(1,10);
+	VSpeedSlider->slider->SetToolTip("Distance a vertical step moves now "
+		"(times the scale at the right). It changes with the height; the . "
+		"and , keys double and halve it");
+	hline->Add(VSpeedSlider->getSizer(),0,wxALIGN_CENTER_VERTICAL|wxALL,0);
+	m_vspeed_scale=new wxChoice(panel,ID_VSPEED_SCALE,wxDefaultPosition,wxSize(90,-1),NSPEED_SCALES,scales);
+	m_vspeed_scale->SetSelection(2);
+	hline->Add(m_vspeed_scale,0,wxALIGN_CENTER_VERTICAL|wxLEFT,0);
+	motion_ctrls->Add(hline);
+
+	motion_ctrls->SetMinSize(wxSize(TABS_WIDTH-TABS_BORDER,-1));
+	boxSizer->Add(motion_ctrls, 0, wxALIGN_LEFT|wxALL,0);
+
 	hline = new wxBoxSizer(wxHORIZONTAL);
 
     wxString dmodes[]={"Points","lines","Solid","Shaded"};
@@ -791,6 +860,80 @@ int VtxSceneTabs::showMenu(bool expanded){
 		PopupMenu(&menu);
 	}
 	return menu_action;
+}
+
+//-------------------------------------------------------------
+// step speed (Motion controls)
+//-------------------------------------------------------------
+// show a step distance as value x scale: the largest scale not over it
+static void show_step(SliderCtrl *s, wxChoice *c, double d){
+	int i=0;
+	while(i<NSPEED_SCALES-1 && speed_scales[i+1].dist<=d*(1+1e-9))
+		i++;
+	double v=d/speed_scales[i].dist;
+	if(c->GetSelection()!=i)
+		c->SetSelection(i);
+	if(fabs(v-s->getValue())>1e-6*v || s->text->GetValue().IsEmpty())
+		s->setValue(v);
+}
+// scale the steps so one moves value x scale now
+static void set_step(bool horiz, double v, int scale){
+	if(scale<0 || v<=0)
+		return;
+	double want=v*speed_scales[scale].dist;
+	double now=horiz?TheScene->hstep_distance():TheScene->vstep_distance();
+	if(now<=0)
+		return;
+	if(horiz)
+		TheScene->set_hmul(TheScene->hmul*want/now);
+	else
+		TheScene->set_vmul(TheScene->vmul*want/now);
+}
+void VtxSceneTabs::OnHSpeedSlider(wxScrollEvent& event){
+	speed_drag=event.GetEventType()==wxEVT_SCROLL_THUMBTRACK;
+	HSpeedSlider->setValueFromSlider();
+	set_step(true,HSpeedSlider->getValue(),m_hspeed_scale->GetSelection());
+}
+void VtxSceneTabs::OnHSpeedText(wxCommandEvent& event){
+	HSpeedSlider->setValueFromText();
+	HSpeedSlider->setSliderFromValue();
+	set_step(true,HSpeedSlider->getValue(),m_hspeed_scale->GetSelection());
+	updateSpeed();
+}
+void VtxSceneTabs::OnHSpeedScale(wxCommandEvent& event){
+	set_step(true,HSpeedSlider->getValue(),m_hspeed_scale->GetSelection());
+}
+void VtxSceneTabs::OnVSpeedSlider(wxScrollEvent& event){
+	speed_drag=event.GetEventType()==wxEVT_SCROLL_THUMBTRACK;
+	VSpeedSlider->setValueFromSlider();
+	set_step(false,VSpeedSlider->getValue(),m_vspeed_scale->GetSelection());
+}
+void VtxSceneTabs::OnVSpeedText(wxCommandEvent& event){
+	VSpeedSlider->setValueFromText();
+	VSpeedSlider->setSliderFromValue();
+	set_step(false,VSpeedSlider->getValue(),m_vspeed_scale->GetSelection());
+	updateSpeed();
+}
+void VtxSceneTabs::OnVSpeedScale(wxCommandEvent& event){
+	set_step(false,VSpeedSlider->getValue(),m_vspeed_scale->GetSelection());
+}
+void VtxSceneTabs::OnSpeedReset(wxCommandEvent& event){
+	TheScene->reset_speed();
+	TheScene->set_moved();
+	updateSpeed();
+}
+// show the distances a step moves now: they change with the height and
+// with the keys. Not while the slider is being dragged (it sets them)
+void VtxSceneTabs::updateSpeed(){
+	if(!TheScene)
+		return;
+	if(!speed_drag)
+		show_step(HSpeedSlider,m_hspeed_scale,TheScene->hstep_distance());
+	if(!speed_drag)
+		show_step(VSpeedSlider,m_vspeed_scale,TheScene->vstep_distance());
+}
+void VtxSceneTabs::OnUpdateSpeed(wxUpdateUIEvent& event){
+	updateSpeed();
 }
 
 void VtxSceneTabs::OnDrawMode(wxCommandEvent& event){
@@ -918,6 +1061,7 @@ void VtxSceneTabs::updateControls(){
 	FreqMipSlider->setValue(obj->freq_mip);
 	FOVSlider->setValue(obj->fov);
 	ApproachSlider->setValue(obj->surface_approach*100);
+	updateSpeed();
 	LODSlider->setValue(obj->cellsize);
 	updateSlider(ColorAmpSlider,Raster.filter_color_ampl);
 	updateSlider(NormalAmpSlider,Raster.filter_normal_ampl);

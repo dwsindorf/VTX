@@ -8,6 +8,7 @@
 #include "TerrainClass.h"
 #include <map>
 #include <unordered_set>
+#include "MapClass.h"
 #include <unordered_map>
 #include <chrono>
 
@@ -220,6 +221,8 @@ int PlacementMgr::new_placements=0;
 int PlacementMgr::bad_pts=0;
 int PlacementMgr::hashsize=HASHSIZE;
 bool PlacementMgr::hash_dirty=true;
+std::vector<Placement*> PlacementMgr::touched;
+std::vector<Placement*> PlacementMgr::pass_touched;
 long long PlacementMgr::entries=0;
 double PlacementMgr::render_ptsize=1;
 double PlacementMgr::adapt_ptsize=1;
@@ -290,18 +293,14 @@ void PlacementMgr::free_htable()
     if(!hash) 
     	return;
     //cout<<"PlacementMgr::free_htable"<<endl;
-    for(int i=0; i<hashsize; i++){
-        Placement* h = hash[i];
-        while(h){  // ⭐ Loop through chain
-            Placement* next = h->next;
-            delete h;
-#ifdef DEBUG_HASH
-            Stats.cfreed++;
-#endif
-            h = next;
-        }
-        hash[i] = 0;
-    }
+    // all placements are in Placement's blocks (see Placement::operator new)
+    memset(hash,0,hashsize*sizeof(Placement*));
+    Placement::free_all();
+    currentChain=nullptr;
+    index=0;
+    list.reset();
+    touched.clear();
+    pass_touched.clear();
     hash_dirty=false;
     resetAll();
 }
@@ -315,14 +314,20 @@ void PlacementMgr::free_htable()
 //   placement's cell, center, radius and validity only depend on its
 //   manager's settings (changes there free the table: Scene::rebuild()),
 //   so clearing the per pass state gives the same result
+// - only placements eval() used since the last reset_pass() have any
+//   (pass_touched): clear those, not the whole table (millions of
+//   entries, ~80 ms per object layer every moved frame)
 //-------------------------------------------------------------
 void PlacementMgr::reset_pass()
 {
     if(!hash)
         return;
-    for(int i=0; i<hashsize; i++)
-        for(Placement* h = hash[i]; h; h = h->next)
-            h->clear_pass();
+    for(Placement *h : pass_touched){
+        h->clear_pass();
+        h->flags.s.pdirty=0;
+    }
+    pass_touched.clear();
+    touched.clear();
     hash_dirty=false;
 }
 
@@ -345,17 +350,18 @@ void PlacementMgr::reset()
     PTimer ptimer(pt_reset_ms);
     if(hash_dirty) pt_walks++;
 #endif
+    // Only the placements eval() called set_terrain() on since the last
+    // reset have state to clear: reset those (in touched), not the whole
+    // table. Moving fast over rocks the walk was 4-5M placements and
+    // 0.3 s every frame (and grew as moving added placements)
     if(hash_dirty){
-    for(int i=0; i<hashsize; i++){
-        Placement* h = hash[i];
-        while(h){  // ⭐ Loop through chain
-            h->reset();
-            h = h->next;
+    for(Placement *h : touched){
+        h->reset();
 #ifdef DEBUG_PLACEMENT_TIMING
-            pt_walked++;
+        pt_walked++;
 #endif
-        }
     }
+    touched.clear();
     hash_dirty=false;
     }
     list.reset();
@@ -554,11 +560,16 @@ Placement *PlacementMgr::make(Point4DL &p, int n)
 // PlacementMgr::collect() collect list of valid placements 
 //-------------------------------------------------------------
 void PlacementMgr::collect(ValueList<PlaceData*> &data){
-	resetIterator();
-	Placement *s=next(); // get any type
-	while (s) {  // from hash table
+	// a placement is collected only if this pass visited it (visits>=1:
+	// reset_pass() cleared the rest), so only those eval() used since then
+	// (pass_touched) need looking at, not the whole table (~80 ms per object
+	// layer every moved frame)
+	size_t ti=0;
+	Placement *s=ti<pass_touched.size()?pass_touched[ti++]:0;
+	auto nxt=[&]()->Placement*{ return ti<pass_touched.size()?pass_touched[ti++]:0; };
+	while (s) {
 		if(s->type !=type){
-			s = next(type);
+			s = nxt();
 			continue;
 		}
 		if (showstats()) {
@@ -578,7 +589,7 @@ void PlacementMgr::collect(ValueList<PlaceData*> &data){
 			if (testpts()) {  // reject small placements
 				if (pts < collect_minpts) {
 					bad_pts++;
-					s = next(type);
+					s = nxt();
 					continue;
 				}
 			}
@@ -587,7 +598,7 @@ void PlacementMgr::collect(ValueList<PlaceData*> &data){
 				data.add(p1);
 			}
 		}
-		s = next(type);
+		s = nxt();
 	}	
 	if(showstats() && trys>0){
 		double usage=100.0*trys/hashsize;
@@ -796,7 +807,8 @@ void PlacementMgr::eval()
             hash[n] = c;
             found = c;
         }
-        if(found->radius > 0.0){        
+        if(found->radius > 0.0){
+            touch(found);
             if(!found->set_terrain(*this)){
                 Stats.crejects++;
             }
@@ -807,6 +819,7 @@ void PlacementMgr::eval()
             find_neighbors(found);
             list.ss();
             while((h=list++)){
+                touch(h);
                 if(!h->set_terrain(*this))
                     Stats.nmisses++;
                 h->users--; 
@@ -1162,9 +1175,43 @@ bool Placement::set_terrain(PlacementMgr &pmgr)
 
 void Placement::reset(){
 	flags.s.active=0;
+	flags.s.touched=0;
 	visits=0;
 	dist=1e6;
 }
+//-------------------------------------------------------------
+// Placement block allocation (see Placements.h)
+//-------------------------------------------------------------
+static std::vector<char*> place_blocks;
+static char  *place_next=0;
+static size_t place_left=0;
+static const size_t PLACE_BLOCK=16*1024*1024;
+
+void *Placement::operator new(size_t sz)
+{
+	sz=(sz+15)&~(size_t)15;  // keep 16 byte alignment
+	if(sz>place_left){
+		char *b=(char*)malloc(PLACE_BLOCK);
+		if(!b)
+			throw std::bad_alloc();
+		place_blocks.push_back(b);
+		place_next=b;
+		place_left=PLACE_BLOCK;
+	}
+	void *p=place_next;
+	place_next+=sz;
+	place_left-=sz;
+	return p;
+}
+void Placement::free_all()
+{
+	for(char *b : place_blocks)
+		free(b);
+	place_blocks.clear();
+	place_next=0;
+	place_left=0;
+}
+
 // state of a fresh placement for a new eval pass (as constructed)
 void Placement::clear_pass(){
 	reset();
@@ -1195,6 +1242,15 @@ void Placement::setVertex() {
 	Point pp = Point(p.x, p.y, p.z);
 	normal = pp.normalize();
 	Point ps = pp.spherical();
+	// the height of the drawn surface under the center (see Map::surface_ht()),
+	// not the terrain height at the evaluated vertex closest to it. The map
+	// theta is ps.y+180: vertex below is point(ps.y) rotated 180 around y
+	double mt=fmod(ps.y+180,360.0);
+	if(mt<0)
+		mt+=360;
+	double z;
+	if(TheMap->surface_ht(mt,ps.x,z))
+		ht=z;
 	Point base = TheMap->point(ps.y, ps.x, ht); // spherical-to-rectangular
 	vertex = Point(-base.x, base.y, -base.z);   // Point.rectangular has 180 rotation around y (??)
 	double d = vertex.distance(TheScene->vpoint);  // distance	

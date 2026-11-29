@@ -1296,6 +1296,7 @@ VtxBatch::VtxBatch(){
 	vbo=ibo=0;
 	nverts=nindices=0;
 	mode=GL_TRIANGLE_FAN;
+	eyeref=false;
 	for(int i=0;i<NSLOTS;i++)
 		used[i]=false;
 }

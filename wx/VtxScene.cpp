@@ -1159,6 +1159,14 @@ void VtxScene::OnPaint( wxPaintEvent& WXUNUSED(event) )
   	if(dragging)
   		dragAction();
 
+	// a held left/right arrow turns one step per frame. The key's own
+	// auto-repeat only starts ~0.5s after the first press (so the turn
+	// paused), and once it does the repeats are taken one per frame anyway
+	View::turn_held=HasFocus() && (wxGetKeyState(WXK_LEFT) || wxGetKeyState(WXK_RIGHT));
+	if(!vkey && View::turn_held && !(wxGetKeyState(WXK_LEFT) && wxGetKeyState(WXK_RIGHT))
+		&& !wxGetKeyState(WXK_CONTROL) && !wxGetKeyState(WXK_ALT) && !wxGetKeyState(WXK_SHIFT))
+		vkey=wxGetKeyState(WXK_LEFT)?KEY_LEFT:KEY_RIGHT;
+
 	if (vkey) {
 		if (vkey == WXK_TAB)
 			show_scene_dialog();
@@ -1169,7 +1177,19 @@ void VtxScene::OnPaint( wxPaintEvent& WXUNUSED(event) )
 	}
     wxString cwd=::wxGetCwd();
 
-    ::wxSetWorkingDirectory("../Shaders");
+    // render from the Shaders directory (absolute: the current directory
+    // isn't always the executable's - e.g. the Windows file dialogs change it
+    // to the folder being browsed, and the scene renders behind them)
+    static wxString shader_dir;
+    if(shader_dir.IsEmpty()){
+        char base[MAXSTR];
+        File.getBaseDirectory(base);
+        if(base[0])
+            shader_dir=wxString(base)+File.separator+File.shaders;
+        else
+            shader_dir=cwd+File.separator+".."+File.separator+File.shaders;
+    }
+    ::wxSetWorkingDirectory(shader_dir);
 
     int moved=TheScene->moved();
     TheScene->render();

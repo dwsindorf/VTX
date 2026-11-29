@@ -8,6 +8,7 @@
 //#include "TerrainMgr.h"
 #include "ImageMgr.h"
 #include "Util.h"
+#include <vector>
 
 //#define DEBUG_CRATERS
 #define TEST_SPRITES
@@ -69,7 +70,9 @@ typedef struct place_flags {
 	unsigned int  users	     : 8;	// users
 	unsigned int  valid	     : 1;	// radius >0
 	unsigned int  active	 : 1;	// used
-	unsigned int  unused     : 21;	// unassigned bits
+	unsigned int  touched	 : 1;	// in PlacementMgr::touched (see reset())
+	unsigned int  pdirty	 : 1;	// in PlacementMgr::pass_touched (see reset_pass())
+	unsigned int  unused     : 19;	// unassigned bits
 } place_flags;
 
 typedef union place_flags_u {
@@ -180,6 +183,14 @@ public:
 
 	Placement(PlacementMgr&, Point4DL&,int);
 
+	// Placements (and Rock, Crater, SpritePoint: plain data, nothing to
+	// destroy) are allocated from big blocks: the table holds millions and
+	// deleting them one at a time took seconds (0.4 us each). They're all
+	// freed together, by PlacementMgr::free_htable() (free_all())
+	static void *operator new(size_t sz);
+	static void operator delete(void *) {}
+	static void free_all();
+
 	virtual bool set_terrain(PlacementMgr &mgr);
 	virtual void dump();
 	virtual void reset();
@@ -260,6 +271,18 @@ public:
 	static int  trys,visits,bad_visits,bad_valid,bad_active,bad_pts,new_placements;
 	static int hashsize;
 	static bool hash_dirty;  // table changed since the last reset() (see reset())
+	static std::vector<Placement*> touched; // eval() changed their state since the last reset()
+	static std::vector<Placement*> pass_touched; // .. since the last reset_pass()
+	static void touch(Placement *h) {
+		if(!h->flags.s.touched){
+			h->flags.s.touched=1;
+			touched.push_back(h);
+		}
+		if(!h->flags.s.pdirty){
+			h->flags.s.pdirty=1;
+			pass_touched.push_back(h);
+		}
+	}
 	static long long entries; // placements in the table (see reset_pass())
 	static double collect_minpts,adapt_ptsize,render_ptsize;
 	static int min_hits;

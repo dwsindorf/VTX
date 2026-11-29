@@ -230,6 +230,8 @@ public:
 	void draw();
 	int  vertices()  { return nverts;}
 	int  triangles() { return nindices/3;}
+	Point origin;            // eye point the positions are relative to (eyeref)
+	bool  eyeref;            // positions recorded eye relative
 
 	// recorder (called through the vb* functions)
 	void begin(GLenum m);

@@ -341,6 +341,10 @@ Map::Map(double r)
 			batches[i][j]=0;
 		}
     }
+    for(int i=0;i<5;i++)
+		last_view[i]=0;
+	skip_left=skipped=0;
+	stale=false;
     set_render_ftob(); // default ordering
 }
 
@@ -403,8 +407,27 @@ bool Map::render_batch(int i,int j,void (MapNode::*f)(),bool tris){
 			(npole->*f)();
 		MapNode::set_shared(false);
 		b->end_record();
+		b->eyeref=TheScene->eyeref()!=0;
+		b->origin=TheScene->xpoint;
 	}
-	b->draw();
+	// a cached batch drawn after the eye moved (adapt skipped while moving):
+	// its eye relative positions are offset by the eye's move since then
+	Point dp;
+	if(!record && b->eyeref && TheScene->eyeref())
+		dp=b->origin-TheScene->xpoint;
+	bool shift=dp.x!=0 || dp.y!=0 || dp.z!=0;
+	if(shift){
+		GLint mode;
+		glGetIntegerv(GL_MATRIX_MODE,&mode);
+		glMatrixMode(GL_MODELVIEW);
+		glPushMatrix();
+		glTranslated(dp.x,dp.y,dp.z);
+		b->draw();
+		glPopMatrix();
+		glMatrixMode(mode);
+	}
+	else
+		b->draw();
 	return true;
 }
 //-------------------------------------------------------------
@@ -479,6 +502,85 @@ double Map::elevation(double t, double p)
 	hts=n->max_height();
 	n->CWcycle(heights);
 	return Rscale*hts;
+}
+
+//-------------------------------------------------------------
+// Map::surface_ht() height (Ht() units) of the drawn mesh at t,p
+// - the cell containing t,p is drawn as a triangle fan (render_cycle()):
+//   from its center vertex (cdata) if it has one, else from its corner
+//   node, around its edge clockwise (with any T junction nodes along the
+//   edges). This finds the fan triangle t,p is in (in theta,phi) and
+//   interpolates its corner heights, so a placement put at that height is
+//   on the surface as drawn, however coarse the cell is
+// - returns false if the cell isn't complete (no height)
+//-------------------------------------------------------------
+static double dtheta(double a, double b){ // a-b, wrapped to -180..180
+	double d=fmod(a-b,360.0);
+	if(d>180) d-=360;
+	else if(d<-180) d+=360;
+	return d;
+}
+bool Map::surface_ht(double t, double p, double &z)
+{
+	if(!npole)
+		return false;
+	MapNode *a=npole->locate(t,p);
+	if(!a || !a->rnode || !a->dnode)
+		return false;
+
+	// the cell's edge, as CWcycle()/render_cycle() walk it
+	const int MAXV=64;
+	MapData *v[MAXV];
+	int nv=0;
+	MapNode *n=a;
+	v[nv++]=&a->data;
+	n=a->rnode;
+	while(n && n->dnode==0 && nv<MAXV-4){ v[nv++]=&n->data; n=n->rnode; }
+	if(!n) return false;
+	v[nv++]=&n->data;
+	n=n->dnode;
+	while(n && n->lnode==0 && nv<MAXV-3){ v[nv++]=&n->data; n=n->dnode; }
+	if(!n) return false;
+	v[nv++]=&n->data;
+	n=n->lnode;
+	while(n && n->unode==0 && nv<MAXV-2){ v[nv++]=&n->data; n=n->lnode; }
+	if(!n) return false;
+	v[nv++]=&n->data;
+	n=n->unode;
+	while(n && n->rnode==0 && nv<MAXV-1){ v[nv++]=&n->data; n=n->unode; }
+	if(!n) return false;
+	if(n!=a)
+		v[nv++]=&n->data;
+
+	// fan center and the triangles around it (theta relative to t)
+	MapData *c=a->cdata?a->cdata:v[0];
+	int first=a->cdata?0:1;
+	double cx=dtheta(c->theta(),t), cy=c->phi()-p, cz=c->Ht();
+	double best=-1e30, bz=c->Ht();
+	for(int i=first;i<nv;i++){
+		MapData *d1=v[i];
+		MapData *d2=v[(i+1)%nv];
+		if(!a->cdata && (i+1)%nv==0)
+			break; // fan from v[0]: last triangle ends at v[nv-1]
+		double x1=dtheta(d1->theta(),t)-cx, y1=d1->phi()-p-cy;
+		double x2=dtheta(d2->theta(),t)-cx, y2=d2->phi()-p-cy;
+		double det=x1*y2-x2*y1;
+		if(fabs(det)<1e-30)
+			continue;
+		// t,p is at (-cx,-cy) from the center: barycentric weights
+		double w1=((-cx)*y2-x2*(-cy))/det;
+		double w2=(x1*(-cy)-(-cx)*y1)/det;
+		double w0=1-w1-w2;
+		double m=w0<w1?(w0<w2?w0:w2):(w1<w2?w1:w2); // >=0 inside
+		if(m>best){
+			best=m;
+			bz=w0*cz+w1*d1->Ht()+w2*d2->Ht();
+		}
+		if(m>=0)
+			break;
+	}
+	z=bz;
+	return true;
 }
 
 //-------------------------------------------------------------
@@ -2058,6 +2160,13 @@ void Map::make_visbox()
 					|| TheScene->view->changed_model() \
 					)
 
+// moving: share of the mesh an adapt changes per frame (nodes created and
+// deleted / nodes / frames since the last adapt) below which the next 2 or
+// 1 frames may skip adapting. alpine (NORMAL): ~0.017 at 1/4 the default
+// speed and ~0.025 at the default (2 skips), ~0.065 at 4x (1), ~0.14 at 16x (0)
+#define ADAPT_SKIP2 0.05
+#define ADAPT_SKIP1 0.08
+
 #define ADAPT_COMPLETE ( converged \
 				    || size>Adapt.maxcells()*1000 \
 				    || (created<5 && deleted<5 && vnodes>=vmin && mcount>2) \
@@ -2121,8 +2230,46 @@ void Map::adapt()
 	int converged=1;
 	make_current();
 	int max_cycles=Adapt.maxcycles();
-	
-	vbounds.set_valid(0);
+
+	// moving: skip adapting some frames. In between, the last mesh is drawn
+	// again from the new view point (its cached vertex buffers, moved by the
+	// change in eye point - see render_batch). Only when moving is the one
+	// reason to adapt. How many frames may skip (skip_left) comes from how
+	// much of the mesh the last adapt changed per frame (see the end): the
+	// faster the view changes in detail, the fewer skips. A skipped frame
+	// sets need_adapt (stale) so a frame that stops moving always adapts.
+	// Not while the view turns (heading, pitch, tilt, bank or view angle
+	// changing): the moves are steps per frame (or key), so alternating fast
+	// and slow frames made turns jerky. Nor while saving movie frames (full
+	// quality; recording the movie path can skip)
+	double view[5]={TheScene->heading,TheScene->pitch,TheScene->view_tilt,
+		TheScene->view_skew,TheScene->view_angle};
+	bool turning=false;
+	for(int i=0;i<5;i++){
+		if(view[i]!=last_view[i])
+			turning=true;
+		last_view[i]=view[i];
+	}
+	static bool skip_ok=getenv("VTX_ADAPTALL")==0;
+	bool skip=skip_ok && npole && VtxBatch::enabled && use_call_lists
+		&& TheScene->moved() && !turning && !TheScene->capturing()
+		&& !TheScene->changed_detail() && !TheScene->changed_view()
+		&& !TheScene->changed_file() && !TheScene->changed_render()
+		&& !TheScene->changed_time()
+		&& (stale || !need_adapt()) && !Adapt.always() && !object->force_adapt()
+		&& object->typeValue()!=ID_SKY
+		&& skip_left>0;
+	if(skip){
+		skip_left--;
+		skipped++;
+		stale=true;
+		set_need_adapt();
+	}
+	else{
+		vbounds.set_valid(0);
+		if(!TheScene->moved() || turning)
+			skip_left=0;
+	}
 	//if(TheScene->automv())
 	//	max_cycles=9;
     if(Adapt.never())
@@ -2162,16 +2309,16 @@ void Map::adapt()
 		max_cycles*=2;
 		//cout<<"new file"<<endl;
 	}
-	if(ADAPT_NEEDED
+	if(!skip && (ADAPT_NEEDED
 			|| TheScene->changed_render()
 	        || object->typeValue()==ID_SKY
 			//|| (TheScene->changed_time() && (object->typeValue()==ID_CLOUD || TheScene->viewtype==ORBITAL))
 			|| (TheScene->changed_time() && (object!=TheScene->viewobj))
-			){
+			)){
 		clearLists();
 	}
 	//if(!test2)
-	if(ADAPT_NEEDED) {
+	if(!skip && ADAPT_NEEDED) {
 		set_end_adapt(0);
 		converged=0;
 		Raster.set_draw_nvis(1);
@@ -2256,6 +2403,17 @@ void Map::adapt()
 		else {
 			triangles.free();
 		}
+	}
+	if(!skip && mcount>0){
+		// skips for the next frames: from the share of the mesh this adapt
+		// changed, per frame since the last adapt (the skipped frames' moves
+		// add up in it). Slow: 2 (adapt every 3rd frame), normal: 1, fast: 0
+		double r=size>0?(double)(mcreated+mdeleted)/size/(skipped+1):1;
+		skip_left=0;
+		if(TheScene->moved() && !turning)
+			skip_left=r<ADAPT_SKIP2?2:(r<ADAPT_SKIP1?1:0);
+		skipped=0;
+		stale=false;
 	}
 	if(need_adapt())
 		Adapt.set_more_cycles(1);
@@ -2630,7 +2788,11 @@ void Map::make_triangle_lists() {
 	// only averaging normals (the list isn't sorted or drawn): no list
 	if(Render.avenorms() && !sort() && !make_lists() && !render_triangles()){
 		triangles.free();
-		triangle_list.free();
+		// not free(): triangle_list is shared by all maps, and another map's
+		// triangles (sorted, e.g. 3d clouds) may own what it still holds -
+		// deleting them left that map with dangling pointers (crash drawing
+		// cloud sprites, then a double delete). Nothing is added below
+		triangle_list.reset();
 		set_leaf_cycle(1);
 		tri_normals_only=true;
 		for (tid = TID_START; tid < tids; tid++)
