@@ -721,6 +721,18 @@ void PlacementMgr::eval()
         int l=(int)Td.level;
         lodsize=0.5*ptable[l<PLVLS?l:PLVLS-1];
     }
+    // gullies' slope samples (gullies_slope_size, Erode.cpp) are that far
+    // apart: craters in cells under half of it fit between two samples, so
+    // they only add noise to the measured slope. Skipping them there is
+    // most of the cost of gullies over small craters (each sample lands in
+    // new cells: hash lookups and new placements for 27 cells per level);
+    // the point itself still gets them. gullies_slope_lod tells gullies
+    // that levels were skipped (see its skew)
+    extern double gullies_slope_size;
+    extern int gullies_slope_lod;
+    double meshlod=lodsize;
+    if(get_class()==CRATERS && lod() && gullies_slope_size>0)
+        lodsize=max(lodsize,0.5*gullies_slope_size);
 #endif
     for(lvl=0, size=maxsize; lvl<levels; size*=mult, lvl++){
         if(!valid())
@@ -736,6 +748,8 @@ void PlacementMgr::eval()
 #ifdef DEBUG_LOD
                 Stats.lod_fails++;
 #endif
+                if(size>=meshlod)   // skipped for gullies' slope only
+                    gullies_slope_lod=1;
                 if(mult>=1)   // (later levels are bigger)
                     continue;
                 // so are the rest: end with size and lvl as after a full

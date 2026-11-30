@@ -560,6 +560,13 @@ void TNgullies::applyExpr()
 // visibly changes them on strongly noisy craters (so it's an option).
 int gullies_slope_pass=0;
 
+// Set while gullies evaluates its input at the slope samples: their
+// distance from the point (on the unit sphere, as placements measure).
+// Craters in cells under half of that are skipped there (PlacementMgr::
+// eval), and gullies_slope_lod is set when that happened
+double gullies_slope_size=0;
+int    gullies_slope_lod=0;
+
 // 3 random offsets in -0.5..0.5 for an integer cell
 static void gully_jitter(int i, int j, int k, double *r)
 {
@@ -707,6 +714,12 @@ void TNgullies::eval()
 	double r0=c0.length();
 	double pth=r0>0?atan2(c0.z,-c0.x)*DPR:0;
 	double pph=r0>0?asin(clamp(c0.y/r0,-1,1))*DPR:0;
+	// sample distance for the craters' LOD (see gullies_slope_size): the
+	// noise sphere has radius 0.5. Nested in the slope samples of another
+	// gullies, the larger distance applies
+	double slope_size=gullies_slope_size;
+	int slope_lod=gullies_slope_lod;
+	gullies_slope_lod=0;
 	for(int i=0;i<4;i++){
 		Point q=p+tv[i]*h;
 		Point4D q4(q.x,q.y,q.z,p4.w);
@@ -724,7 +737,9 @@ void TNgullies::eval()
 		int slope_pass=gullies_slope_pass;
 		if(fast)
 			gullies_slope_pass=1;
+		gullies_slope_size=max(slope_size,2*h);
 		right->eval();
+		gullies_slope_size=slope_size;
 		gullies_slope_pass=slope_pass;
 		z[i]=S0.pvalid()?S0.p.z:S0.s;
 		SPOP;
@@ -735,19 +750,27 @@ void TNgullies::eval()
 	// skew compares the samples with the center, so with FAST that needs
 	// the same detail as them (with the craters' noise, the noise would read
 	// as curvature): one more sample, at the point itself
+	// So does it when the samples skipped small craters (gullies_slope_lod):
+	// the point's own craters would read as curvature
+	bool slope_skipped=gullies_slope_lod!=0;
+	gullies_slope_lod=slope_lod||slope_skipped;
+	bool zsample=(fast || slope_skipped) && skew!=0 && depth>0 && orders>0;
 	double zc=0;
-	if(fast && skew!=0 && depth>0 && orders>0){
+	if(zsample){
 		SPUSH;
 		int slope_pass=gullies_slope_pass;
-		gullies_slope_pass=1;
+		if(fast)
+			gullies_slope_pass=1;
+		gullies_slope_size=max(slope_size,2*h);
 		right->eval();
+		gullies_slope_size=slope_size;
 		gullies_slope_pass=slope_pass;
 		zc=S0.pvalid()?S0.p.z:S0.s;
 		SPOP;
 	}
 	right->eval();   // last, so S0 and Td are those of the point itself
 	double base=S0.pvalid()?S0.p.z:S0.s;
-	if(!fast)
+	if(!zsample)
 		zc=base;
 	if(depth<=0 || orders<=0)
 		return;
