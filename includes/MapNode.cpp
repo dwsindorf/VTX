@@ -1070,8 +1070,16 @@ void MapNode::vischk()
 		}
 	    // tag node as clipped only is all surfaces
 	    // are clipped.
+		// - only for skies: clp started false, so nothing was ever clipped.
+		//   A sky seen from inside was then refined all around the eye to
+		//   screen-size detail, behind it too (66K nodes at 1600x800 instead
+		//   of ~4K), and split and merged for 40+ adapt passes (1.7 s). The
+		//   sky is smooth and shaded per pixel, so clipped cells (corner
+		//   off screen, see clipchk(); partvis() neighbors stay at normal)
+		//   don't show. Not for other maps: clouds, whose detail does show,
+		//   came out coarser where cells reach into the view
 		MapData *d=data.surface1();
-		bool clp=false;
+		bool clp=TheMap->object->typeValue()==ID_SKY;
 		while(d){
 			Point p=d->mpoint();
 			if(!clipchk(p)){

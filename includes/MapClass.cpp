@@ -2415,7 +2415,12 @@ void Map::adapt()
 		skipped=0;
 		stale=false;
 	}
-	if(need_adapt())
+	// (not for a skipped frame's need_adapt (stale): that set moved() for
+	// the next frame, which skipped again and so on - the scene kept
+	// "moving", and re-adapting every third frame, with the view still.
+	// need_adapt alone makes the next adapt run once the view stops: the
+	// settle frames after a move call adapt)
+	if(need_adapt() && !stale)
 		Adapt.set_more_cycles(1);
 	if(TheScene->viewobj==object){
 		TheScene->cycles+=mcount;

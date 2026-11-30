@@ -6,11 +6,11 @@ Scene() {
 		height=812.979 ft;
 		gndlvl=2569.13 ft;
 		time=6192.28;
-		vstride=1;
+		vstride=0.02;
 		hstride=1;
 		astride=1;
-		zoom=1;
-		minh=9.4697e-10;
+		zoom=0.001;
+		minh=5.68182e-10;
 		minr=0.00100049;
 		heading=27;
 		tilt=-12;
@@ -19,21 +19,51 @@ Scene() {
 		gstride=586570;
 		viewobj=Galaxy.1.System.1.Planet.1;
 	}
-	Galaxy(20000) {
+	Galaxy(16000) {
+		arms.stretch=0.04762;
+		arms.waves=0.66672;
+		arms.width=0.2;
+		center.bias=0.786183;
+		center.radius=0.1;
+		color.arms=Color(0.88,0.88,1);
+		color.clusters=Color(0.99,0.98,1);
+		color.core=Color(1,1,1);
+		color.disk=Color(0.5,0.25,0,0.12);
+		color.dust=Color(1,1,1,0);
+		color.nursery=Color(0.1,0,1);
+		compression=0.527728;
+		density=1.33332;
+		dust.lit=0.57144;
+		dust.spread=0.28572;
+		far.density=5;
+		far.distance=5.14906e+08;
+		far.random=4;
+		far.size=0.5;
+		galaxy.type=1;
+		gaps.density=2;
+		gaps.stretch=0.57142;
+		gradient=1.4;
+		name="Spiral1";
+		near.size=2;
+		noise.cutoff=0.10819;
+		nova.density=0.0635;
+		nova.size=5;
 		origin=Point(4000,0,0);
-		noise.expr=noise(GRADIENT|NLOD,2,7,1,0.2)+0.1*noise(GRADIENT|NLOD,14,5,0.5);
-		color.expr=1*DENSITY;
-		color.list=Colors(
-			Color(0.50,0.00,0.25),
-			Color(0.00,0.00,1.00),
-			Color(0.00,0.72,1.00),
-			Color(0.50,1.00,1.00),
-			Color(1.00,0.27,0.00),
-			Color(1.00,0.70,0.20),
-			Color(1.00,1.00,0.40),
-			Color(1.00,1.00,0.70)
-			);
+		radius=1;
+		radius.outer=1;
+		rseed=0.5725;
+		sky.band=3.61904;
+		sky.stars=20;
+		twist.radius=3;
+		twist.rotation=1.39626;
+		variability=4;
+		young.inner=0.02;
+		dust.expr=noise(SIMPLEX|NABS|NLOD,1,3.25,1,0.685,2.2,1,2,0,-0.5,1e-06);
+		milkyway.expr=noise(VORONOI|NABS,2,5,0.5,0.5,2,0.955,2,0,-1.19,1e-06);
+		nursery.expr=noise(GRADIENT|NABS|NLOD|NNORM,0,4,1,0.5,2.2,1,4,0,0,1e-06);
+		arms.expr=noise(SIMPLEX|NABS,0,5,1,0.26,2,1,2,0,0,1e-06);
 		System(10) {
+			origin=Point(8000,0,0);
 			Star(1,0) {
 				color=Color(1,1,0.9);
 				day=100;
@@ -71,7 +101,7 @@ Scene() {
 				year=30;
 				twilight=Color(0.5,0.3,0.1);
 				ocean.expr=noise(GRADIENT,8,14,0.59,0.5,2,0.8,4,1,0,0);
-				bands("dessert",ACHNL|DECAL|REPLACE,128,0.07142,0.6,Color(1,0.635,0.086,0.6),Color(1,0.886,0.486),
+				bands("dessert",ACHNL|BLEND|DECAL|REPLACE,128,0.07142,0.6,Color(1,0.635,0.086,0.6),Color(1,0.886,0.486),
 					Color(0.165,0,0),
 					Color(0,0,0));
 				image("cracks2",BLEND|DECAL|INVT|REPLACE,256,256,noise(GRADIENT|NABS|SQR,1,5,0.3)+0.5*craters(ID1,2,1.3,0.9,0.9,0.9,1,1,1,0.9,0.5,0.75,0.5,0.2));
@@ -95,7 +125,7 @@ Scene() {
 					haze.grad=0.45122;
 					haze.max=5.6818 miles;
 					haze.value=1;
-					shine=1;
+					resolution=8;
 					specular=Color(1,1,1);
 					tilt=10;
 					twilight=Color(0,0.47,1);

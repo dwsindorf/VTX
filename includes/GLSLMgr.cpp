@@ -1242,6 +1242,15 @@ void GLSLMgr::setFBOFullReset(){
 
 void GLSLMgr::setFBOWritePass(){
 	glBindFramebuffer(GL_FRAMEBUFFER_EXT, fbo_rect);
+	// render-pass shaders read their own targets (FBOTex1/FBOTex2, see
+	// beginAuxPass). Without a barrier the reads may not see what earlier
+	// draws wrote: a large draw (e.g. the terrain's one VtxBatch call) could
+	// still be in the texture cache, so the volume clouds read "sky" params
+	// for terrain pixels and drew over them (terrain popping at the horizon)
+	if(GLEW_ARB_texture_barrier || GLEW_VERSION_4_5)
+		glTextureBarrier();
+	else if(GLEW_NV_texture_barrier)
+		glTextureBarrierNV();
 	glPointParameteri(GL_POINT_SPRITE_COORD_ORIGIN, GL_LOWER_LEFT);
 	glDisable(GL_BLEND);
 	//glBindTexture(GL_TEXTURE_2D, 0);
@@ -1488,11 +1497,18 @@ void VtxBatch::draw(){
 	glBindBuffer(GL_ARRAY_BUFFER,vbo);
 	glEnableClientState(GL_VERTEX_ARRAY);
 	glVertexPointer(3,GL_FLOAT,0,VB_OFFSET(NSLOTS));
-	if(used[0]){
+	// NVIDIA aliases generic attributes onto the classic arrays (2 normal,
+	// 3 color, 8+u texcoord u). Immediate mode lets the generic value set
+	// last win; with both arrays enabled the result is undefined (e.g. the
+	// planet shader's TextureAttributes gets location 3), so a classic array
+	// whose generic alias is in use is left off
+	bool use_n=used[0] && !used[attr_slot(2)];
+	bool use_c=used[1] && !used[attr_slot(3)];
+	if(use_n){
 		glEnableClientState(GL_NORMAL_ARRAY);
 		glNormalPointer(GL_FLOAT,4*sizeof(float),VB_OFFSET(0));
 	}
-	if(used[1]){
+	if(use_c){
 		glEnableClientState(GL_COLOR_ARRAY);
 		glColorPointer(4,GL_FLOAT,0,VB_OFFSET(1));
 	}
@@ -1505,7 +1521,7 @@ void VtxBatch::draw(){
 	}
 	for(int i=0;i<MAXTEX;i++){
 		int s=tex_slot(i);
-		if(used[s]){
+		if(used[s] && !(8+i<MAXATTRS && used[attr_slot(8+i)])){
 			glClientActiveTexture(GL_TEXTURE0+i);
 			glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 			glTexCoordPointer(4,GL_FLOAT,0,VB_OFFSET(s));
@@ -1518,14 +1534,14 @@ void VtxBatch::draw(){
 
 	// disable the arrays and leave the current values as immediate mode would
 	glDisableClientState(GL_VERTEX_ARRAY);
-	if(used[0]){
+	if(use_n)
 		glDisableClientState(GL_NORMAL_ARRAY);
+	if(used[0])
 		glNormal3fv(last[0]);
-	}
-	if(used[1]){
+	if(use_c)
 		glDisableClientState(GL_COLOR_ARRAY);
+	if(used[1])
 		glColor4fv(last[1]);
-	}
 	for(int i=1;i<MAXATTRS;i++){
 		int s=attr_slot(i);
 		if(used[s]){

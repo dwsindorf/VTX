@@ -73,6 +73,14 @@ uniform vec3 pv;
 varying vec4 EyeDirection;
 varying vec4 Normal;
 varying vec4 Constants1;
+varying float ShellR;   // shell radius (eye space), sky.vert
+
+// the shell point a pixel shows, from the eye ray (not the interpolated
+// vertex position: between vertices that is on the flat triangle, inside
+// the sphere, and from a ray close to tangent - toward the horizon - a
+// small sag moved dp a lot, so the horizon-to-space gradient and the haze
+// changed with the mesh)
+#define SKY_EXACT_RAY 1
 
 uniform bool fbo_read;
 uniform bool fbo_write;
@@ -95,7 +103,15 @@ void main(void) {
 	float ha=0.0,sa=0.0,sd=0.0,aa=0.0,a=0.0;
 	vec3 haze=HazeLit.rgb;  // match the terrain haze (effects.frag)
 	vec3 eye = -normalize(EyeDirection.xyz);
+#if SKY_EXACT_RAY
+	// far hit of the eye ray (eye at the origin) on the shell |p-center|=R
+	float bc=dot(eye,center);
+	float disc=bc*bc-dot(center,center)+ShellR*ShellR;
+	vec3 radius=disc>0.0?normalize(eye*(bc+sqrt(disc))-center)
+	                    :-normalize(EyeDirection.xyz+center);
+#else
 	vec3 radius = -normalize(EyeDirection.xyz+center);
+#endif
 
 	float specular = 0.0;
 
