@@ -61,7 +61,7 @@ enum standard_keys{
 	KEY_REWIND_VIEWS    = '_',
 	KEY_DECR_VIEW       = '-',
 	KEY_INCR_VIEW       = '+',
-	KEY_UNSELECT        = ' ',
+	KEY_UNSELECT        = ' ',   // (auto-moving: bank on/off)
 	KEY_MARK_VIEW       = '=',
 	KEY_UNDO_MOVE       = 'z',
 	KEY_CLEAR_VIEWS     = 'Z',
@@ -75,8 +75,7 @@ enum standard_keys{
     KEY_CMND_TM_DEC     = '<',
 	KEY_CMND_MV_GO   	= 'g',
     KEY_CMND_TM_GO      = 't',
-	KEY_CMND_MV_RST  	= ';',
-    KEY_CMND_TM_RST     = ':',
+	KEY_CMND_MV_RST  	= ';',    KEY_CMND_TM_RST     = ':',
     KEY_MORE_DETAIL     = ']',
     KEY_LESS_DETAIL     = '[',
 

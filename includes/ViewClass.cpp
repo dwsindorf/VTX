@@ -124,6 +124,13 @@ void View::reset()
 	zoom=vstride=hstride=1;
 	rstride=0.05;
 	hmul=vmul=1;
+	adapt_tol=0.15;
+	max_skips=4;
+	turn_skips=1;
+	buffered=true;
+	bank=0.25;
+	bank_on=true;
+	step_rate=0;
 	zfar=1000;
 	znear=0.001;
 	gstride=0.1*LY;
@@ -169,6 +176,12 @@ void View::reset(View *v)
 	rstride=v->rstride;
 	hmul=v->hmul;
 	vmul=v->vmul;
+	adapt_tol=v->adapt_tol;
+	max_skips=v->max_skips;
+	turn_skips=v->turn_skips;
+	buffered=v->buffered;
+	bank=v->bank;
+	bank_on=v->bank_on;
 	astride=v->astride;
 
 	gpoint=v->gpoint;
@@ -1404,8 +1417,8 @@ void View::head_left()
 {
 	heading+=astride;
 	heading=P360(heading);
-	if(automv() && !cartesion())
-		view_skew+=2*astride;
+	if(automv() && !cartesion() && bank_on)
+		add_bank(2*bank*astride);   // bank: see ViewClass.h
 	view_skew=P360(view_skew);
 	auto_stride();
 	set_changed_position();
@@ -1413,12 +1426,28 @@ void View::head_left()
 	set_moved();
 }
 
+// a turn's bank, up to BANK_MAX x bank degrees either way (30 at the
+// default 0.25). Held turn keys get no leveling (move_forward), and at high
+// detail a slow frame can take several key repeats, so without a limit the
+// bank grew in big jumps. A larger tilt from elsewhere isn't reduced
+#define BANK_MAX 120.0
+void View::add_bank(double d)
+{
+	double cap=BANK_MAX*bank;
+	double s=view_skew+d;
+	if(d>0 && s>cap)
+		s=std::max(view_skew,cap);
+	else if(d<0 && s<-cap)
+		s=std::min(view_skew,-cap);
+	view_skew=s;
+}
+
 void View::head_right()
 {
 	heading-=astride;
 	heading=P360(heading);
-	if(automv() && !cartesion())
-	    view_skew-=2*astride;
+	if(automv() && !cartesion() && bank_on)
+	    add_bank(-2*bank*astride);
 	view_skew=P360(view_skew);
 	auto_stride();
 	set_changed_position();

@@ -29,9 +29,16 @@ enum {
 	ID_SAVE_MOVIE,
 	ID_TEST_MOVIE,
 	ID_PLAY_MOVIE,
+	ID_INTER_FRAMES,
+	ID_MOVIE_FPS,
+	ID_AUTOSTART,
 
 	ID_TEST_CHECK,
 };
+
+// video frame rates offered (Scene::movie_fps)
+static const int movie_fps_list[]={10,12,15,20,24,25,30,48,50,60};
+#define NMOVIE_FPS ((int)(sizeof(movie_fps_list)/sizeof(movie_fps_list[0])))
 
 #define BTNSIZE wxSize(60,30)
 
@@ -39,6 +46,7 @@ enum {
 IMPLEMENT_CLASS(VtxMovieDialog, wxFrame)
 
 void VtxMovieDialog::Stop(){
+	TheScene->record_armed=false;
 	TheScene->movie_stop();
 	TheScene->view->clr_automv();
 	TheScene->view->clr_autotm();
@@ -60,12 +68,23 @@ void VtxMovieDialog::OnClear(wxCommandEvent &event) {
 }
 
 //TheScene->movie_open();
+// Record path. With Autostart, if not auto-moving yet: arm it (recording
+// starts with auto-move: Scene::render) and give the main window the keys,
+// so the motion can be started and steered there. Pressed again: stop (or
+// disarm)
 void VtxMovieDialog::OnRecordPath(wxCommandEvent &event) {
 	bool recording=TheScene->recording();
-	if(!recording)
-		TheScene->movie_record();
-	else
+	if(recording || TheScene->record_armed)
 		Stop();
+	else if(m_autostart->GetValue() && !TheScene->automv()){
+		TheScene->record_armed=true;
+		wxWindow *top=wxGetTopLevelParent(vtxScene);
+		if(top)
+			top->Raise();
+		vtxScene->SetFocus();
+	}
+	else
+		TheScene->movie_record();
 }
 
 void VtxMovieDialog::OnPlayPath(wxCommandEvent &event) {
@@ -92,7 +111,7 @@ void VtxMovieDialog::OnTestMovie(wxCommandEvent &event) {
 }
 
 void VtxMovieDialog::OnUpdateRecordPath(wxUpdateUIEvent &event) {
-	bool recording=TheScene->recording();
+	bool recording=TheScene->recording()||TheScene->record_armed;
 	if(recording)
 		m_record_path->SetBackgroundColour(m_pressed_color);
 	else
@@ -121,6 +140,27 @@ void VtxMovieDialog::OnUpdatePlayPath(wxUpdateUIEvent &event) {
 
 void VtxMovieDialog::OnRewind(wxCommandEvent &event) {
 	TheScene->movie_rewind();
+}
+
+void VtxMovieDialog::OnInterFrames(wxCommandEvent &event) {
+	TheScene->inter_frames=m_inter_frames->GetSelection()+1;
+}
+void VtxMovieDialog::OnMovieFps(wxCommandEvent &event) {
+	int i=m_movie_fps->GetSelection();
+	if(i>=0 && i<NMOVIE_FPS)
+		TheScene->movie_fps=movie_fps_list[i];
+}
+// show the scene's values (they're reset with a new scene)
+void VtxMovieDialog::OnUpdateMovieRates(wxUpdateUIEvent &event) {
+	if(!TheScene)
+		return;
+	int f=TheScene->inter_frames;
+	if(f>=1 && f<=10 && m_inter_frames->GetSelection()!=f-1)
+		m_inter_frames->SetSelection(f-1);
+	for(int i=0;i<NMOVIE_FPS;i++){
+		if(movie_fps_list[i]==TheScene->movie_fps && m_movie_fps->GetSelection()!=i)
+			m_movie_fps->SetSelection(i);
+	}
 }
 
 void VtxMovieDialog::OnUpdateTestMovie(wxUpdateUIEvent &event) {
@@ -161,6 +201,9 @@ EVT_BUTTON(ID_PLAY_MOVIE, VtxMovieDialog::OnPlayMovie)
 EVT_UPDATE_UI(ID_RECORD_PATH,  VtxMovieDialog::OnUpdateRecordPath)
 EVT_UPDATE_UI(ID_RECORD_MOVIE,  VtxMovieDialog::OnUpdateRecordMovie)
 EVT_UPDATE_UI(ID_TEST_MOVIE,  VtxMovieDialog::OnUpdateTestMovie)
+EVT_CHOICE(ID_INTER_FRAMES, VtxMovieDialog::OnInterFrames)
+EVT_CHOICE(ID_MOVIE_FPS, VtxMovieDialog::OnMovieFps)
+EVT_UPDATE_UI(ID_INTER_FRAMES, VtxMovieDialog::OnUpdateMovieRates)
 EVT_UPDATE_UI(ID_SAVE_MOVIE,  VtxMovieDialog::OnUpdateSaveMovie)
 EVT_UPDATE_UI(ID_REWIND,  VtxMovieDialog::OnUpdateRewind)
 EVT_UPDATE_UI(ID_PLAY_PATH,  VtxMovieDialog::OnUpdatePlayPath)
@@ -229,6 +272,13 @@ bool VtxMovieDialog::Create(wxWindow *parent, wxWindowID id,
 	hline->Add(m_play_path, 0, wxALIGN_LEFT | wxALL, 0);
 	hline->Add(m_save_path, 0, wxALIGN_LEFT | wxALL, 0);
 
+	// Record waits for the motion (auto-move) to start (Scene::record_armed)
+	m_autostart = new wxCheckBox(this, ID_AUTOSTART, "Autostart");
+	m_autostart->SetToolTip("Record: start recording when the motion (auto-move) "
+		"starts, not at once. Record then gives the keys back to the main window, "
+		"so the motion can be started and steered there");
+	hline->Add(m_autostart, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8);
+
 	path->Add(hline, 0, wxALIGN_LEFT | wxALL);
 	topSizer->Add(path, 0, wxALIGN_LEFT | wxALL);
 
@@ -247,6 +297,27 @@ bool VtxMovieDialog::Create(wxWindow *parent, wxWindowID id,
 	hline->Add(m_save_movie, 0, wxALIGN_LEFT | wxALL, 0);
 	hline->Add(m_play_movie, 0, wxALIGN_LEFT | wxALL, 0);
 
+	// frames Record makes from each path view (interpolated toward the next:
+	// Scene::inter_frames) and the video's frame rate (Save, Test:
+	// Scene::movie_fps). (Record skips adapting frames as when moving: the
+	// Motion controls' skips; 0 skips: every frame adapted)
+	hline->Add(new wxStaticText(this, wxID_ANY, "Interp"), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, 6);
+	wxString steps[10];
+	for(int i=0;i<10;i++)
+		steps[i]=wxString::Format("%d",i+1);
+	m_inter_frames = new wxChoice(this, ID_INTER_FRAMES, wxDefaultPosition, wxSize(45,-1), 10, steps);
+	m_inter_frames->SetToolTip("Record: frames made from each view of the path, "
+		"interpolated toward the next one. More: smoother and slower motion in "
+		"the video. Default 5");
+	hline->Add(m_inter_frames, 0, wxALIGN_CENTER_VERTICAL);
+	hline->Add(new wxStaticText(this, wxID_ANY, "fps"), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, 6);
+	wxString rates[NMOVIE_FPS];
+	for(int i=0;i<NMOVIE_FPS;i++)
+		rates[i]=wxString::Format("%d",movie_fps_list[i]);
+	m_movie_fps = new wxChoice(this, ID_MOVIE_FPS, wxDefaultPosition, wxSize(55,-1), NMOVIE_FPS, rates);
+	m_movie_fps->SetToolTip("Frames per second of the video (Save) and of Test. "
+		"With Frames/step, sets how fast the path plays in the video. Default 20");
+	hline->Add(m_movie_fps, 0, wxALIGN_CENTER_VERTICAL);
 	movie->Add(hline, 0, wxALIGN_LEFT | wxALL);
 
 	topSizer->Add(movie, 0, wxALIGN_LEFT | wxALL);
@@ -422,7 +493,7 @@ void VtxMovieDialog::OnSaveMovie(wxCommandEvent &event) {
         	+FileUtil::separator+"frame_%05d.jpg";
         // -framerate is an input option (before -i). H.264 needs even
         // sizes (the window may be odd), so round down to even
-        wxString cmd=wxString("ffmpeg -y -framerate 20 -i \"")+in+wxString("\"")
+        wxString cmd=wxString::Format("ffmpeg -y -framerate %d -i \"",TheScene->movie_fps)+in+wxString("\"")
         	+wxString(" -vf scale=trunc(iw/2)*2:trunc(ih/2)*2");
         if(m_last_ext==FILE_MP4)
         	cmd+=wxString(" -c:v libx264 -crf 19 -pix_fmt yuv420p");

@@ -151,6 +151,31 @@ public:
 	void   reset_speed();
 	double hstep_distance(); // distance a horizontal step moves now
 	double vstep_distance(); // distance a vertical step moves now
+	double step_rate;        // steps per second in the last second moving (VtxScene::showFPS)
+	// moving: how far the drawn mesh may lag the view before it is adapted
+	// again (Map::adapt: share of the mesh changed, summed over the frames
+	// that skip adapting), at most max_skips frames in a row. Motion
+	// controls in the scene tabs; not saved with views (as hmul, vmul)
+	double adapt_tol;
+	int    max_skips;
+	// .. at most turn_skips while the view turns: a turn brings terrain into
+	// view that was off screen at the last adapt (coarse, lit wrong) until
+	// the next one
+	int    turn_skips;
+	// auto-move: show frames from a ring of rendered frames at an even rate
+	// instead of as they're made (fast skipped frames, slow adapting ones).
+	// See the frame ring in SceneClass.cpp. Always on (no control: with
+	// max_skips 0 frames come evenly anyway)
+	bool   buffered;
+	// auto-move: how much a turn banks the view (the bank grows 2 x bank x
+	// the turn step per step; 1 was the old fixed bank, which tilted the view
+	// in big jumps with the turn keys held at high detail; 0: no bank, the
+	// turn just pans), and whether it banks at all (bank_on: space bar while
+	// auto-moving, Motion controls). Forward steps level it again (move_forward). Not when not
+	// auto-moving: nothing would level it
+	double bank;
+	bool   bank_on;
+	void   add_bank(double d);  // turn bank, capped (ViewClass.cpp)
 
 	double speed;
 	double view_step;

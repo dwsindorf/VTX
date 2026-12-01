@@ -37,6 +37,13 @@ protected:
 	wxChoice *m_hspeed_scale;
 	wxChoice *m_vspeed_scale;
 	bool speed_drag; // a Motion slider is being dragged
+	wxStaticText *m_hrate;      // speed a horizontal step gives now (read only)
+	wxStaticText *m_vrate;      // .. a vertical step
+	SliderCtrl *AdaptLagSlider; // View::adapt_tol (in %)
+	wxChoice *m_max_skips;      // View::max_skips
+	SliderCtrl *BankSlider;     // View::bank
+	wxCheckBox *m_bank_on;      // View::bank_on
+	wxChoice *m_turn_skips;     // View::turn_skips
 	SliderCtrl *LODSlider;
 	SliderCtrl *GeomSlider;
 
@@ -117,6 +124,8 @@ public:
 		delete ApproachSlider;
 		delete HSpeedSlider;
 		delete VSpeedSlider;
+		delete AdaptLagSlider;
+		delete BankSlider;
 		delete LODSlider;
 		delete ColorAmpSlider;
 		delete NormalAmpSlider;
@@ -151,6 +160,13 @@ public:
 	void OnVSpeedScale(wxCommandEvent& event);
 	void OnSpeedReset(wxCommandEvent& event);
 	void OnUpdateSpeed(wxUpdateUIEvent& event);
+	void OnAdaptLagSlider(wxScrollEvent& event);
+	void OnAdaptLagText(wxCommandEvent& event);
+	void OnMaxSkips(wxCommandEvent& event);
+	void OnBankSlider(wxScrollEvent& event);
+	void OnBankText(wxCommandEvent& event);
+	void OnBankOn(wxCommandEvent& event);
+	void OnTurnSkips(wxCommandEvent& event);
 	void setTime();
 	void getTime();
 	void setRate();

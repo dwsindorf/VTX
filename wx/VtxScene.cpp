@@ -510,6 +510,8 @@ void VtxScene::clear_canvas()
 //-------------------------------------------------------------
 // VtxScene::showFPS() print a message in center of canvas
 //-------------------------------------------------------------
+// frames that moved the view since the last second (render()): steps
+static int moved_frames=0;
 void VtxScene::showFPS()
 {
 	double t=stopwatch.Time()*1e-3;
@@ -521,9 +523,14 @@ void VtxScene::showFPS()
 			fps = (double)frames / (t-t0);
 			sprintf(str, "FPS: %.1f", fps);
 			set_status_field(4,str);
+			// steps per second (Motion controls' rates). Kept from the
+			// last second with steps, so they still show when stopped
+			if(moved_frames>0)
+				TheScene->step_rate=moved_frames/(t-t0);
 		}
 		t0 = t;
 		frames = 0;
+		moved_frames=0;
 	}
 	frames++;
 }
@@ -829,6 +836,14 @@ void VtxScene::make_scene()
 //-------------------------------------------------------------
 void VtxScene::set_key(int key)
 {
+    // an arrow key's auto-repeat doesn't replace another key still waiting
+    // for the next frame (a held turn is read each frame anyway, see
+    // render): with an arrow held, a key pressed between two frames (e.g.
+    // space: bank on/off) was often lost
+    bool arrow=key==WXK_LEFT || key==WXK_RIGHT || key==WXK_UP || key==WXK_DOWN;
+    bool pending_arrow=vkey==KEY_LEFT || vkey==KEY_RIGHT || vkey==KEY_FORWARD || vkey==KEY_BACKWARD;
+    if(arrow && vkey && !pending_arrow)
+        return;
     vkey=key;
     switch(key){
     case WXK_LEFT:  vkey=KEY_LEFT;     break;
@@ -1193,6 +1208,8 @@ void VtxScene::OnPaint( wxPaintEvent& WXUNUSED(event) )
 
     int moved=TheScene->moved();
     TheScene->render();
+    if(moved && scene_rendered)
+        moved_frames++;
 
     if(TheScene->automv()||TheScene->autotm()||moved||TheScene->changed_detail())
     	sceneDialog->updateTabs();

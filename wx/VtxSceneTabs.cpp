@@ -103,20 +103,24 @@ enum {
     ID_SPEED_RESET,
     ID_HSPEED_SCALE,
     ID_VSPEED_SCALE,
+    ID_ADAPT_LAG_SLDR,
+    ID_ADAPT_LAG_TEXT,
+    ID_MAX_SKIPS,
+    ID_BANK_SLDR,
+    ID_BANK_TEXT,
+    ID_BANK_ON,
+    ID_TURN_SKIPS,
 
 };
 
-// Motion control scales (step distance = slider value x scale)
-static const struct { const char *name; double dist; } speed_scales[]={
-	{"x0.01 ft",0.01*FEET},{"x0.1 ft",0.1*FEET},{"x1 ft",FEET},
-	{"x10 ft",10*FEET},{"x100 ft",100*FEET},{"x1000 ft",1000*FEET},
-	{"x1 mi",MILES},{"x10 mi",10*MILES},{"x100 mi",100*MILES},
-	{"x1000 mi",1e3*MILES},{"x10^4 mi",1e4*MILES},{"x10^5 mi",1e5*MILES},
-	{"x10^6 mi",1e6*MILES},{"x10^7 mi",1e7*MILES},{"x10^8 mi",1e8*MILES},
-	{"x0.1 ly",0.1*LY},{"x1 ly",LY},{"x10 ly",10*LY},{"x100 ly",100*LY},
-	{"x1000 ly",1e3*LY},{"x10^4 ly",1e4*LY},{"x10^5 ly",1e5*LY},
+// Motion control scales: the step throttle (View::hmul, vmul: a factor on
+// the scene's own steps, which follow the height) is slider value x scale
+static const struct { const char *name; double mul; } speed_scales[]={
+	{"x0.0001",1e-4},{"x0.001",1e-3},{"x0.01",1e-2},{"x0.1",0.1},
+	{"x1",1},{"x10",10},{"x100",100},{"x1000",1e3},{"x10^4",1e4},
 };
 #define NSPEED_SCALES ((int)(sizeof(speed_scales)/sizeof(speed_scales[0])))
+#define SPEED_SCALE_1 4   // "x1"
 
 IMPLEMENT_CLASS(VtxSceneTabs, wxNotebook )
 
@@ -259,6 +263,13 @@ EVT_BUTTON(ID_SPEED_RESET,VtxSceneTabs::OnSpeedReset)
 EVT_CHOICE(ID_HSPEED_SCALE,VtxSceneTabs::OnHSpeedScale)
 EVT_CHOICE(ID_VSPEED_SCALE,VtxSceneTabs::OnVSpeedScale)
 EVT_UPDATE_UI(ID_HSPEED_SLDR, VtxSceneTabs::OnUpdateSpeed)
+EVT_COMMAND_SCROLL(ID_ADAPT_LAG_SLDR,VtxSceneTabs::OnAdaptLagSlider)
+EVT_TEXT_ENTER(ID_ADAPT_LAG_TEXT,VtxSceneTabs::OnAdaptLagText)
+EVT_CHOICE(ID_MAX_SKIPS,VtxSceneTabs::OnMaxSkips)
+EVT_COMMAND_SCROLL(ID_BANK_SLDR,VtxSceneTabs::OnBankSlider)
+EVT_TEXT_ENTER(ID_BANK_TEXT,VtxSceneTabs::OnBankText)
+EVT_CHECKBOX(ID_BANK_ON,VtxSceneTabs::OnBankOn)
+EVT_CHOICE(ID_TURN_SKIPS,VtxSceneTabs::OnTurnSkips)
 
 
 END_EVENT_TABLE()
@@ -518,6 +529,22 @@ void VtxSceneTabs::AddRenderTab(wxWindow *panel){
 	spike_controls->Add(hline,0,wxALIGN_LEFT|wxALL,0);
 	boxSizer->Add(spike_controls, 0, wxALIGN_LEFT|wxALL,0);
 
+	// (on the Display tab before the Motion controls, where they got clipped)
+	hline = new wxBoxSizer(wxHORIZONTAL);
+
+    wxString dmodes[]={"Points","lines","Solid","Shaded"};
+    drawmode=new wxRadioBox(panel,ID_DRAWTYPE,wxT("Draw Mode"),wxPoint(-1,-1),wxSize(-1,50),4,
+    		dmodes,4,wxRA_SPECIFY_COLS);
+
+    hline->Add(drawmode, 0, wxALIGN_LEFT|wxALL,0);
+
+    wxString lmodes[]={"OGL","Phong","Mix"};
+    lightmode=new wxRadioBox(panel,ID_LMODE,wxT("Lighting Model"),wxPoint(-1,-1),wxSize(-1,50),3,
+    		lmodes,3,wxRA_SPECIFY_COLS);
+
+    hline->Add(lightmode, 0, wxALIGN_LEFT|wxALL,0);
+
+    boxSizer->Add(hline, 0, wxALIGN_LEFT|wxALL,0);
 }
 
 void VtxSceneTabs::AddOptionsTab(wxWindow *panel){
@@ -789,61 +816,101 @@ void VtxSceneTabs::AddDisplayTab(wxWindow *panel){
 	boxSizer->Add(view_ctrls, 0, wxALIGN_LEFT|wxALL,0);
 	view_ctrls->SetMinSize(wxSize(TABS_WIDTH-TABS_BORDER,-1));
 
-	// step speed: the distance a step moves now (it changes with the
+	// step speed: a throttle on the scene's own steps (which follow the
 	// height), as a value times the scale picked in the pulldown, like the
-	// time controls. Setting it scales the scene's own steps to give that
-	// distance here. Also the , . and ; keys
+	// time controls: x1 is the scene's own speed. Also the , . and ; keys
 	wxBoxSizer* motion_ctrls = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Motion"));
 
 	wxString scales[NSPEED_SCALES];
 	for(int i=0;i<NSPEED_SCALES;i++)
 		scales[i]=speed_scales[i].name;
 
+	// at the right of each: the speed a step gives now (step distance x
+	// steps per second, from the last second moving: View::step_rate)
+	const char *rate_tip="Speed when moving now: the step distance (which "
+		"follows the height) times the steps per second of the last second moving";
 	hline = new wxBoxSizer(wxHORIZONTAL);
-	HSpeedSlider=new SliderCtrl(panel,ID_HSPEED_SLDR,"Horiz",LABEL,VALUE,180);
+	HSpeedSlider=new SliderCtrl(panel,ID_HSPEED_SLDR,"Horiz",LABEL,VALUE,120);
 	HSpeedSlider->setRange(1,10);
-	HSpeedSlider->slider->SetToolTip("Distance a horizontal step moves now "
-		"(times the scale at the right). It changes with the height; the . "
-		"and , keys double and halve it");
+	HSpeedSlider->slider->SetToolTip("Horizontal step speed: a factor (times the "
+		"scale at the right) on the scene's own steps, which grow with the height. "
+		"1 x1 is the scene's speed; the . and , keys double and halve it");
 	hline->Add(HSpeedSlider->getSizer(),0,wxALIGN_CENTER_VERTICAL|wxALL,0);
 	m_hspeed_scale=new wxChoice(panel,ID_HSPEED_SCALE,wxDefaultPosition,wxSize(90,-1),NSPEED_SCALES,scales);
-	m_hspeed_scale->SetSelection(2);
+	m_hspeed_scale->SetSelection(SPEED_SCALE_1);
 	hline->Add(m_hspeed_scale,0,wxALIGN_CENTER_VERTICAL|wxLEFT,0);
-	wxButton *reset=new wxButton(panel,ID_SPEED_RESET,"Reset",wxDefaultPosition,wxSize(60,-1));
-	reset->SetToolTip("Back to the scene's own step speeds (also the ; key)");
-	hline->Add(reset,0,wxALIGN_CENTER_VERTICAL|wxLEFT,5);
+	m_hrate=new wxStaticText(panel,wxID_ANY,"--",wxDefaultPosition,wxSize(85,-1),wxALIGN_RIGHT|wxST_NO_AUTORESIZE);
+	m_hrate->SetToolTip(rate_tip);
+	hline->Add(m_hrate,0,wxALIGN_CENTER_VERTICAL|wxLEFT,5);
 	motion_ctrls->Add(hline);
 
 	hline = new wxBoxSizer(wxHORIZONTAL);
-	VSpeedSlider=new SliderCtrl(panel,ID_VSPEED_SLDR,"Vert",LABEL,VALUE,180);
+	VSpeedSlider=new SliderCtrl(panel,ID_VSPEED_SLDR,"Vert",LABEL,VALUE,120);
 	VSpeedSlider->setRange(1,10);
-	VSpeedSlider->slider->SetToolTip("Distance a vertical step moves now "
-		"(times the scale at the right). It changes with the height; the . "
-		"and , keys double and halve it");
+	VSpeedSlider->slider->SetToolTip("Vertical step speed: a factor (times the "
+		"scale at the right) on the scene's own steps, which grow with the height. "
+		"1 x1 is the scene's speed; the . and , keys double and halve it");
 	hline->Add(VSpeedSlider->getSizer(),0,wxALIGN_CENTER_VERTICAL|wxALL,0);
 	m_vspeed_scale=new wxChoice(panel,ID_VSPEED_SCALE,wxDefaultPosition,wxSize(90,-1),NSPEED_SCALES,scales);
-	m_vspeed_scale->SetSelection(2);
+	m_vspeed_scale->SetSelection(SPEED_SCALE_1);
 	hline->Add(m_vspeed_scale,0,wxALIGN_CENTER_VERTICAL|wxLEFT,0);
+	m_vrate=new wxStaticText(panel,wxID_ANY,"--",wxDefaultPosition,wxSize(85,-1),wxALIGN_RIGHT|wxST_NO_AUTORESIZE);
+	m_vrate->SetToolTip(rate_tip);
+	hline->Add(m_vrate,0,wxALIGN_CENTER_VERTICAL|wxLEFT,5);
+	motion_ctrls->Add(hline);
+
+	// moving: how far the drawn mesh may lag the view (View::adapt_tol) and
+	// how many frames in a row may skip adapting (View::max_skips)
+	hline = new wxBoxSizer(wxHORIZONTAL);
+	AdaptLagSlider=new SliderCtrl(panel,ID_ADAPT_LAG_SLDR,"Lag %",LABEL,VALUE,120);
+	AdaptLagSlider->setRange(1,50);
+	AdaptLagSlider->slider->SetToolTip("While moving, frames skip adapting the terrain "
+		"until about this percent of it would have changed (new detail counts fully, "
+		"removed detail a quarter). Larger: faster moving, but the detail ahead lags "
+		"more (e.g. for laying out a movie path). Default 15");
+	hline->Add(AdaptLagSlider->getSizer(),0,wxALIGN_CENTER_VERTICAL|wxALL,0);
+	wxString skips[11];
+	for(int i=0;i<=10;i++)
+		skips[i]=wxString::Format("%d skips",i);
+	m_max_skips=new wxChoice(panel,ID_MAX_SKIPS,wxDefaultPosition,wxSize(75,-1),11,skips);
+	m_max_skips->SetToolTip("Most frames in a row that may skip adapting while moving, "
+		"playing a path or recording a movie (0: adapt every frame; for a movie, full "
+		"quality). While auto-moving or playing, frames are shown at an even rate "
+		"from a buffer of finished ones. Default 4");
+	hline->Add(m_max_skips,0,wxALIGN_CENTER_VERTICAL|wxLEFT,0);
+	// most frames in a row that skip adapting while turning (View::turn_skips)
+	wxString tskips[11];
+	for(int i=0;i<=10;i++)
+		tskips[i]=wxString::Format("%d on turns",i);
+	m_turn_skips=new wxChoice(panel,ID_TURN_SKIPS,wxDefaultPosition,wxSize(95,-1),11,tskips);
+	m_turn_skips->SetToolTip("Most frames in a row that may skip adapting while the "
+		"view turns (also limited by Lag and the skips at the left). A turn shows "
+		"terrain that was off screen at the last adapt (coarse, lit wrong) until "
+		"the next. Default 1");
+	hline->Add(m_turn_skips,0,wxALIGN_CENTER_VERTICAL|wxLEFT,5);
+	motion_ctrls->Add(hline);
+
+	// auto-move: how much a turn banks the view, and whether it does
+	// (View::bank, bank_on; also the space bar while auto-moving)
+	hline = new wxBoxSizer(wxHORIZONTAL);
+	BankSlider=new SliderCtrl(panel,ID_BANK_SLDR,"Bank",LABEL,VALUE,120);
+	BankSlider->setRange(0,0.5);
+	BankSlider->slider->SetToolTip("Auto-move: how much turning banks the view "
+		"(default 0.25; 0: no bank, the turn just pans), at most 120 x this in "
+		"degrees (30 at 0.25). Forward steps level it again. Turns when not "
+		"auto-moving don't bank");
+	hline->Add(BankSlider->getSizer(),0,wxALIGN_CENTER_VERTICAL|wxALL,0);
+	m_bank_on=new wxCheckBox(panel,ID_BANK_ON,"On");
+	m_bank_on->SetToolTip("Auto-move: turns bank the view (also the space bar "
+		"while auto-moving)");
+	hline->Add(m_bank_on,0,wxALIGN_CENTER_VERTICAL|wxLEFT,5);
+	wxButton *reset=new wxButton(panel,ID_SPEED_RESET,"Reset",wxDefaultPosition,wxSize(50,-1));
+	reset->SetToolTip("Back to the scene's own step speeds (also the ; key)");
+	hline->Add(reset,0,wxALIGN_CENTER_VERTICAL|wxLEFT,10);
 	motion_ctrls->Add(hline);
 
 	motion_ctrls->SetMinSize(wxSize(TABS_WIDTH-TABS_BORDER,-1));
 	boxSizer->Add(motion_ctrls, 0, wxALIGN_LEFT|wxALL,0);
-
-	hline = new wxBoxSizer(wxHORIZONTAL);
-
-    wxString dmodes[]={"Points","lines","Solid","Shaded"};
-    drawmode=new wxRadioBox(panel,ID_DRAWTYPE,wxT("Draw Mode"),wxPoint(-1,-1),wxSize(-1,50),4,
-    		dmodes,4,wxRA_SPECIFY_COLS);
-
-    hline->Add(drawmode, 0, wxALIGN_LEFT|wxALL,0);
-
-    wxString lmodes[]={"OGL","Phong","Mix"};
-    lightmode=new wxRadioBox(panel,ID_LMODE,wxT("Lighting Model"),wxPoint(-1,-1),wxSize(-1,50),3,
-    		lmodes,3,wxRA_SPECIFY_COLS);
-
-    hline->Add(lightmode, 0, wxALIGN_LEFT|wxALL,0);
-
-    boxSizer->Add(hline, 0, wxALIGN_LEFT|wxALL,0);
 }
 
 int VtxSceneTabs::showMenu(bool expanded){
@@ -865,29 +932,26 @@ int VtxSceneTabs::showMenu(bool expanded){
 //-------------------------------------------------------------
 // step speed (Motion controls)
 //-------------------------------------------------------------
-// show a step distance as value x scale: the largest scale not over it
-static void show_step(SliderCtrl *s, wxChoice *c, double d){
+// show a step throttle as value x scale: the largest scale not over it
+static void show_step(SliderCtrl *s, wxChoice *c, double m){
 	int i=0;
-	while(i<NSPEED_SCALES-1 && speed_scales[i+1].dist<=d*(1+1e-9))
+	while(i<NSPEED_SCALES-1 && speed_scales[i+1].mul<=m*(1+1e-9))
 		i++;
-	double v=d/speed_scales[i].dist;
+	double v=m/speed_scales[i].mul;
 	if(c->GetSelection()!=i)
 		c->SetSelection(i);
 	if(fabs(v-s->getValue())>1e-6*v || s->text->GetValue().IsEmpty())
 		s->setValue(v);
 }
-// scale the steps so one moves value x scale now
+// set the step throttle to value x scale
 static void set_step(bool horiz, double v, int scale){
 	if(scale<0 || v<=0)
 		return;
-	double want=v*speed_scales[scale].dist;
-	double now=horiz?TheScene->hstep_distance():TheScene->vstep_distance();
-	if(now<=0)
-		return;
+	double m=v*speed_scales[scale].mul;
 	if(horiz)
-		TheScene->set_hmul(TheScene->hmul*want/now);
+		TheScene->set_hmul(m);
 	else
-		TheScene->set_vmul(TheScene->vmul*want/now);
+		TheScene->set_vmul(m);
 }
 void VtxSceneTabs::OnHSpeedSlider(wxScrollEvent& event){
 	speed_drag=event.GetEventType()==wxEVT_SCROLL_THUMBTRACK;
@@ -922,18 +986,81 @@ void VtxSceneTabs::OnSpeedReset(wxCommandEvent& event){
 	TheScene->set_moved();
 	updateSpeed();
 }
-// show the distances a step moves now: they change with the height and
-// with the keys. Not while the slider is being dragged (it sets them)
+// a speed (scene units per second) in ft/s, mi/s or ly/s
+static wxString speed_text(double v){
+	if(v<=0)
+		return "--";
+	if(v<MILES)
+		return wxString::Format("%.3g ft/s",v/FEET);
+	if(v<0.01*LY)
+		return wxString::Format("%.3g mi/s",v/MILES);
+	return wxString::Format("%.3g ly/s",v/LY);
+}
+static void show_rate(wxStaticText *t, double v){
+	wxString s=speed_text(v);
+	if(t->GetLabel()!=s)
+		t->SetLabel(s);
+}
+// show the step throttles: they change with the keys and Reset. Not while
+// a slider is being dragged (it sets them). And the speeds they give now
 void VtxSceneTabs::updateSpeed(){
 	if(!TheScene)
 		return;
 	if(!speed_drag)
-		show_step(HSpeedSlider,m_hspeed_scale,TheScene->hstep_distance());
+		show_step(HSpeedSlider,m_hspeed_scale,TheScene->hmul);
 	if(!speed_drag)
-		show_step(VSpeedSlider,m_vspeed_scale,TheScene->vstep_distance());
+		show_step(VSpeedSlider,m_vspeed_scale,TheScene->vmul);
+	double sr=TheScene->step_rate;
+	show_rate(m_hrate,sr*TheScene->hstep_distance());
+	show_rate(m_vrate,sr*TheScene->vstep_distance());
 }
 void VtxSceneTabs::OnUpdateSpeed(wxUpdateUIEvent& event){
 	updateSpeed();
+	if(!TheScene)
+		return;
+	// adapt lag and skips (only Motion controls set them)
+	double lag=100*TheScene->adapt_tol;
+	if(fabs(lag-AdaptLagSlider->getValue())>1e-6 || AdaptLagSlider->text->GetValue().IsEmpty())
+		AdaptLagSlider->setValue(lag);
+	if(m_max_skips->GetSelection()!=TheScene->max_skips)
+		m_max_skips->SetSelection(TheScene->max_skips);
+	if(fabs(TheScene->bank-BankSlider->getValue())>1e-6 || BankSlider->text->GetValue().IsEmpty())
+		BankSlider->setValue(TheScene->bank);
+	if(m_bank_on->GetValue()!=TheScene->bank_on)   // (the space bar changes it)
+		m_bank_on->SetValue(TheScene->bank_on);
+	if(m_turn_skips->GetSelection()!=TheScene->turn_skips)
+		m_turn_skips->SetSelection(TheScene->turn_skips);
+}
+// skips on turns: at most the skips (the pulldowns show what's in effect)
+void VtxSceneTabs::OnTurnSkips(wxCommandEvent& event){
+	int n=m_turn_skips->GetSelection();
+	TheScene->turn_skips=n<TheScene->max_skips?n:TheScene->max_skips;
+}
+void VtxSceneTabs::OnBankOn(wxCommandEvent& event){
+	TheScene->bank_on=m_bank_on->GetValue();
+}
+void VtxSceneTabs::OnBankSlider(wxScrollEvent& event){
+	BankSlider->setValueFromSlider();
+	TheScene->bank=BankSlider->getValue();
+}
+void VtxSceneTabs::OnBankText(wxCommandEvent& event){
+	BankSlider->setValueFromText();
+	BankSlider->setSliderFromValue();
+	TheScene->bank=BankSlider->getValue();
+}
+void VtxSceneTabs::OnAdaptLagSlider(wxScrollEvent& event){
+	AdaptLagSlider->setValueFromSlider();
+	TheScene->adapt_tol=AdaptLagSlider->getValue()/100;
+}
+void VtxSceneTabs::OnAdaptLagText(wxCommandEvent& event){
+	AdaptLagSlider->setValueFromText();
+	AdaptLagSlider->setSliderFromValue();
+	TheScene->adapt_tol=AdaptLagSlider->getValue()/100;
+}
+void VtxSceneTabs::OnMaxSkips(wxCommandEvent& event){
+	TheScene->max_skips=m_max_skips->GetSelection();
+	if(TheScene->turn_skips>TheScene->max_skips)   // (no more on turns)
+		TheScene->turn_skips=TheScene->max_skips;
 }
 
 void VtxSceneTabs::OnDrawMode(wxCommandEvent& event){

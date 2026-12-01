@@ -2,6 +2,7 @@
 
 #include "SceneClass.h"
 #include <unordered_set>
+#include <chrono>
 #include <cstring>
 #include <vector>
 #include <string>
@@ -816,6 +817,8 @@ void Scene::init()
 	refresh_rate=redraw_rate;
 	inter_frames=5;
 	inter_index=0;
+	movie_fps=20;
+	record_armed=false;
 	frame_index=0;
 	set_intrp(1);
 	Render.set_multitexs(0);
@@ -2228,6 +2231,7 @@ void Scene::set_frame(ViewFrame *v)
 {
     if(!v)
         return;
+    double t0=time;
 	v->restore(this);
 	if(vobj && vobj!=viewobj){
 	    viewobj=vobj;
@@ -2236,10 +2240,24 @@ void Scene::set_frame(ViewFrame *v)
     else if(vobj){
 		elevation=height+gndlvl;
 		radius=viewobj->radius()+elevation;
-		clr_moved();
-		set_changed_detail();
-		set_changed_time();
-		//set_moved();
+		// the next step along the path while playing: a move, so adapting
+		// may skip frames as when moving (Map::adapt; and the frame ring). It
+		// was a detail change: every frame fully re-adapted, at twice the
+		// cycles - path play and movie recording were slow. Still so for a
+		// jump (rewind, first or last frame, the frame play starts from: not
+		// playing yet), which needs the full re-adapt (as a move it showed
+		// the old, coarse mesh), and when saving movie frames with no skips
+		// (Motion controls: 0 skips, full quality as before)
+		if(!playing() || (capturing() && max_skips==0)){
+			clr_moved();
+			set_changed_detail();
+			set_changed_time();
+		}
+		else{
+			set_moved();
+			if(time!=t0)
+				set_changed_time();
+		}
 		printf("view radius %g ht %g gndlvl %g time:%g\n",
 		   (radius-viewobj->radius())/FEET,height/FEET,gndlvl/FEET,v->time);
     }
@@ -2573,11 +2591,11 @@ void Scene::animate()
 	    	return;
 	    }
 	    else if(playing()&&jplay()){
-			// saved frames at the video's frame rate (20/s, as OnSaveMovie
+			// saved frames at the video's frame rate (movie_fps, as OnSaveMovie
 			// encodes them), not at every timer tick
 			static double last_show=0;
 			double now=(double)clock()/CLOCKS_PER_SEC;
-			if(now-last_show<1.0/20)
+			if(now-last_show<1.0/(movie_fps>0?movie_fps:20))
 				return;
 			last_show=now;
 			if(reverse()){
@@ -2603,9 +2621,9 @@ void Scene::animate()
        	}
 	    else if(playing() && movie->size()){
 	        if(jsave() && intrp()){
-		    	if(movie->atend() && inter_index==inter_frames)
+		    	if(movie->atend() && inter_index>=inter_frames)
 	        		movie_stop();
-		    	if(inter_index==inter_frames){
+		    	if(inter_index>=inter_frames){
 		    		inter_index=0;
 		    		movie->incr();
        			    set_frame(movie->at());
@@ -2701,6 +2719,243 @@ void Scene::adapt()
 }
 
 //-------------------------------------------------------------
+// Frame ring (View::buffered): while auto-moving, the frames that skip
+// adapting are fast and the adapting ones slow (fast, fast, .., slow), so the
+// view moves in bursts. Instead each finished frame is copied into a ring of
+// textures, and frames are shown from it, oldest first, at the average rate
+// they're made. Frames are also shown from inside the slow frames: Map::adapt
+// calls frame_ring_hook() between its stages (each a fraction of the frame),
+// so the screen keeps moving while one adapts. The ring makes what's shown
+// lag what's made by about half its frames (it's kept half full); it's only
+// used while auto-moving (and not saving or playing a movie).
+// - all in the render thread: a hook saves and restores the GL state it
+//   changes, and only runs between stages (no pass in progress)
+// - pacing: the interval is the average time between finished frames,
+//   shortened when the ring fills and lengthened when it empties, so it
+//   follows the rate frames are made without running out
+// - Scene::render() makes no new frame while the ring is full (the view
+//   doesn't step either: animate() is skipped), it only shows due frames
+//-------------------------------------------------------------
+#define FRAME_RING_MAX 12
+static GLuint fr_tex[FRAME_RING_MAX];
+static int    fr_w=0,fr_h=0;       // size of the textures
+static int    fr_head=0,fr_count=0;// oldest frame, frames stored
+static bool   fr_active=false;     // in use (auto-moving, buffered)
+static bool   fr_showing=false;    // showing (once filled to half)
+static double fr_next=0;           // when the next frame is due
+static double fr_interval=0.05;    // seconds between shown frames
+static double fr_last_store=0;     // when the last frame was stored
+static double fr_dts[16];          // times between stored frames
+static int    fr_ndt=0;
+static bool   fr_in_present=false;
+
+static double fr_now(){
+	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+static int fr_size(){
+	int n=TheScene?TheScene->max_skips+2:4;
+	return n<3?3:(n>FRAME_RING_MAX?FRAME_RING_MAX:n);
+}
+static void fr_free(){
+	for(int i=0;i<FRAME_RING_MAX;i++){
+		if(fr_tex[i])
+			glDeleteTextures(1,fr_tex+i);
+		fr_tex[i]=0;
+	}
+	fr_w=fr_h=0;
+}
+static void fr_clear(){
+	fr_head=fr_count=0;
+	fr_showing=false;
+	fr_ndt=0;
+	fr_last_store=0;
+}
+// start or stop with auto-move; true while the ring is in use
+static bool frame_ring_update(){
+	// (playing a path too, but not saving movie frames or showing saved ones)
+	bool want=TheScene && TheScene->buffered
+		&& (TheScene->automv() || (TheScene->playing() && !TheScene->jplay()))
+		&& !TheScene->jsave();
+	if(want!=fr_active){
+		fr_clear();
+		if(!want){
+			fr_free();   // (5 MB each at 1600x800)
+			// the screen shows a buffered frame, a few behind the view: draw it
+			if(TheScene)
+				TheScene->set_moved();
+		}
+		fr_active=want;
+	}
+	return fr_active;
+}
+static bool frame_ring_full(){
+	return fr_active && fr_count>=fr_size();
+}
+// copy the finished frame (back buffer) into the ring
+static bool frame_ring_store(){
+	if(!fr_active)
+		return false;
+	int w=TheScene->viewport[2], h=TheScene->viewport[3];
+	if(w<=0 || h<=0)
+		return false;
+	if(w!=fr_w || h!=fr_h){
+		fr_free();
+		fr_clear();
+		fr_w=w; fr_h=h;
+	}
+	int n=fr_size();
+	if(fr_count>=n)   // (shouldn't happen: render() waits)
+		return false;
+	int slot=(fr_head+fr_count)%n;
+	GLint oldtex=0;
+	glActiveTexture(GL_TEXTURE0);
+	glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldtex);
+	if(!fr_tex[slot]){
+		glGenTextures(1,fr_tex+slot);
+		glBindTexture(GL_TEXTURE_2D,fr_tex[slot]);
+		glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,0);
+	}
+	else
+		glBindTexture(GL_TEXTURE_2D,fr_tex[slot]);
+	GLint rfb=0;
+	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&rfb);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+	glReadBuffer(GL_BACK);
+	glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,w,h);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER,rfb);
+	glBindTexture(GL_TEXTURE_2D,oldtex);
+	fr_count++;
+
+	// the average time between finished frames sets the showing rate
+	double now=fr_now();
+	if(fr_last_store>0){
+		double dt=now-fr_last_store;
+		fr_dts[fr_ndt%16]=dt;
+		fr_ndt++;
+	}
+	fr_last_store=now;
+	if(!fr_showing && fr_count>=(n+1)/2){   // filled to half: start showing
+		fr_showing=true;
+		fr_next=now;
+	}
+	return true;
+}
+// show the oldest frame if it's due (from render() or a hook)
+static void frame_ring_present(){
+	if(!fr_active || !fr_showing || fr_in_present)
+		return;
+	double now=fr_now();
+	if(now<fr_next)
+		return;
+	if(fr_count==0){        // ran out: fill to half again before showing
+		fr_showing=false;
+		return;
+	}
+	int n=fr_size();
+	fr_in_present=true;
+
+	// interval: the average time between finished frames, corrected by the
+	// fill (full: shorter, empty: longer) so the ring stays about half full
+	int nd=fr_ndt<16?fr_ndt:16;
+	if(nd>0){
+		double s=0;
+		for(int i=0;i<nd;i++)
+			s+=fr_dts[i];
+		double avg=s/nd;
+		double fill=(double)fr_count/n-0.5;   // -0.5..0.5
+		fr_interval=clamp(avg*(1-0.6*fill),0.005,2.0);
+	}
+
+	// draw it to the back buffer and swap (saving the state it changes)
+	GLint dfb=0,rfb=0,prog=0,atex=0,tex0=0;
+	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&dfb);
+	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&rfb);
+	glGetIntegerv(GL_CURRENT_PROGRAM,&prog);
+	glGetIntegerv(GL_ACTIVE_TEXTURE,&atex);
+	glActiveTexture(GL_TEXTURE0);
+	glGetIntegerv(GL_TEXTURE_BINDING_2D,&tex0);
+	glPushAttrib(GL_ALL_ATTRIB_BITS);
+	// the matrices are read and loaded back, not pushed: the projection
+	// and texture stacks may hold only 2, and a render pass in progress may
+	// already have pushed one (a failed push, then the pop, changed its
+	// matrices: the lighting jumped)
+	GLint mm=0;
+	glGetIntegerv(GL_MATRIX_MODE,&mm);
+	GLdouble pm[16],mv[16],tm[16];
+	glGetDoublev(GL_PROJECTION_MATRIX,pm);
+	glGetDoublev(GL_MODELVIEW_MATRIX,mv);
+	glGetDoublev(GL_TEXTURE_MATRIX,tm);   // (unit 0: active)
+	glMatrixMode(GL_PROJECTION); glLoadIdentity();
+	glMatrixMode(GL_MODELVIEW);  glLoadIdentity();
+	glMatrixMode(GL_TEXTURE);    glLoadIdentity();
+
+	glUseProgram(0);
+	glBindFramebuffer(GL_FRAMEBUFFER,0);
+	glDrawBuffer(GL_BACK);
+	glViewport(0,0,fr_w,fr_h);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_BLEND);
+	glDisable(GL_LIGHTING);
+	glDisable(GL_FOG);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_ALPHA_TEST);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+	glEnable(GL_TEXTURE_2D);
+	glBindTexture(GL_TEXTURE_2D,fr_tex[fr_head]);
+	glTexEnvi(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE);
+	glBegin(GL_QUADS);
+	glTexCoord2f(0,0); glVertex2f(-1,-1);
+	glTexCoord2f(1,0); glVertex2f( 1,-1);
+	glTexCoord2f(1,1); glVertex2f( 1, 1);
+	glTexCoord2f(0,1); glVertex2f(-1, 1);
+	glEnd();
+	swap_buffers();
+
+	glMatrixMode(GL_TEXTURE);    glLoadMatrixd(tm);
+	glMatrixMode(GL_MODELVIEW);  glLoadMatrixd(mv);
+	glMatrixMode(GL_PROJECTION); glLoadMatrixd(pm);
+	glMatrixMode(mm);
+	glPopAttrib();
+	glBindTexture(GL_TEXTURE_2D,tex0);
+	glActiveTexture(atex);
+	glUseProgram(prog);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dfb);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER,rfb);
+
+	fr_head=(fr_head+1)%n;
+	fr_count--;
+	fr_next+=fr_interval;
+	if(fr_next<now-fr_interval)   // fell behind (a long stage): don't catch up in a burst
+		fr_next=now;
+	// debug: VTX_RINGLOG prints the time between shown frames
+	static const char *log=getenv("VTX_RINGLOG");
+	if(log){ static double lastp=0; printf("TMP ring present dt %.3f interval %.3f fill %d/%d\n",lastp>0?now-lastp:0,fr_interval,fr_count+1,n); lastp=now; }
+	fr_in_present=false;
+}
+// called by Map::adapt between its stages
+void frame_ring_hook(){
+	if(fr_active)
+		frame_ring_present();
+}
+// called between the render passes: only while they draw into an FBO, so
+// showing a frame (drawn into the window's back buffer) can't overwrite the
+// frame being made
+static void frame_ring_render_hook(){
+	if(!fr_active)
+		return;
+	GLint dfb=0;
+	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&dfb);
+	if(dfb!=0)
+		frame_ring_present();
+}
+
+//-------------------------------------------------------------
 // Scene::render() render the scene
 //-------------------------------------------------------------
 #if defined(WIN32) || defined(WIN7)
@@ -2711,6 +2966,22 @@ void Scene::adapt()
 void Scene::render()
 {
     scene_rendered=0;
+
+	// path Record armed (Movie dialog, Autostart): start recording with the
+	// first auto-move step
+	if(record_armed && automv()){
+		record_armed=false;
+		movie_record();
+	}
+
+	// buffered auto-move (see the frame ring above): show a due frame, and
+	// make no new one (nor step) while the ring is full
+	bool ring=frame_ring_update();
+	if(ring){
+		frame_ring_present();
+		if(frame_ring_full())
+			return;
+	}
         
 	if(!suspended())
 	    animate();
@@ -2904,7 +3175,11 @@ void Scene::render()
         Render.validate_textures();
     	auto_stride();
         if(swap_on_update){
-	       swap_buffers();
+        	// buffered: into the ring (shown when due) instead of the screen
+        	if(ring && frame_ring_store())
+        		frame_ring_present();
+        	else
+	       		swap_buffers();
         }
         rendering=false;
 	}
@@ -3227,6 +3502,7 @@ void Scene::render_objects()
 			if(bgpass>FGMAX)
 				GLSLMgr::clrDepthBuffer();
 			pass_reset();
+			frame_ring_render_hook();
 		}
 	}
 }
@@ -3669,6 +3945,7 @@ void Scene::show_mode_info()
             draw_string(MENU_COLOR," , decrease speed      . increase speed ");
             draw_string(MENU_COLOR," < decrease time       > increase time (rate)");
             draw_string(MENU_COLOR," ; reset move rate     : reset time rate");
+            draw_string(MENU_COLOR," %sspace bank turns (auto-move; else unselect)",bank_on?yes:no);
             draw_string(MENU_COLOR," R rebuild             W render water");
             draw_string(MENU_COLOR," P render points       L render lines");
             draw_string(MENU_COLOR," N render solid (ogl)  S render solid (shaders)");

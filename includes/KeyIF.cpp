@@ -144,6 +144,15 @@ int KeyIF::standard_key(unsigned &state, unsigned key)
     	TheScene->rebuild_all();
         break;
     case KEY_UNSELECT:
+    	// auto-moving: turns bank the view on/off (View::bank_on; easy to
+    	// press with a turn key held), leveled when off
+    	if(TheScene->automv()){
+    		TheScene->bank_on=!TheScene->bank_on;
+    		if(!TheScene->bank_on)
+    			TheScene->view_skew=0;
+    		TheScene->set_moved();
+    		break;
+    	}
     	TheScene->selobj=0;
     	TheScene->set_focus_object(0);
 		TheScene->focusobj=0;

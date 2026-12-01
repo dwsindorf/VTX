@@ -2160,12 +2160,18 @@ void Map::make_visbox()
 					|| TheScene->view->changed_model() \
 					)
 
-// moving: share of the mesh an adapt changes per frame (nodes created and
-// deleted / nodes / frames since the last adapt) below which the next 2 or
-// 1 frames may skip adapting. alpine (NORMAL): ~0.017 at 1/4 the default
-// speed and ~0.025 at the default (2 skips), ~0.065 at 4x (1), ~0.14 at 16x (0)
-#define ADAPT_SKIP2 0.05
-#define ADAPT_SKIP1 0.08
+// moving: an adapt's change per frame is (created + ADAPT_DEL_WEIGHT x
+// deleted nodes) / nodes / frames since the last adapt. Created nodes are
+// detail the drawn mesh lacks until the next adapt (visible: the view's
+// level of detail lags); deleted ones are detail it keeps too long (only
+// drawing time), so they count less. alpine (NORMAL), unweighted: ~0.017
+// at 1/4 the default speed, ~0.025 at the default, ~0.065 at 4x, ~0.14 at
+// 16x. See View::adapt_tol for how many frames then skip
+#define ADAPT_DEL_WEIGHT 0.25
+
+// buffered auto-move: shows a frame from the frame ring if one is due
+// (SceneClass.cpp). Called between the adapt stages below
+extern void frame_ring_hook();
 
 #define ADAPT_COMPLETE ( converged \
 				    || size>Adapt.maxcells()*1000 \
@@ -2238,10 +2244,14 @@ void Map::adapt()
 	// much of the mesh the last adapt changed per frame (see the end): the
 	// faster the view changes in detail, the fewer skips. A skipped frame
 	// sets need_adapt (stale) so a frame that stops moving always adapts.
-	// Not while the view turns (heading, pitch, tilt, bank or view angle
-	// changing): the moves are steps per frame (or key), so alternating fast
-	// and slow frames made turns jerky. Nor while saving movie frames (full
-	// quality; recording the movie path can skip)
+	// While the view turns (heading, pitch, tilt, bank or view angle
+	// changing) at most View::turn_skips frames in a row: a turn brings
+	// terrain into view that was off screen at the last adapt (coarse and
+	// lit wrong until the next). Turns used to skip none, since alternating
+	// fast and slow frames made them jerky, but the frame ring
+	// (View::buffered, see SceneClass.cpp) evens that out when auto-moving
+	// (VTX_NOSKIPTURN: none, as before). Saving movie frames uses the same
+	// settings (max_skips 0: every frame fully adapted, see Scene::set_frame)
 	double view[5]={TheScene->heading,TheScene->pitch,TheScene->view_tilt,
 		TheScene->view_skew,TheScene->view_angle};
 	bool turning=false;
@@ -2251,8 +2261,10 @@ void Map::adapt()
 		last_view[i]=view[i];
 	}
 	static bool skip_ok=getenv("VTX_ADAPTALL")==0;
+	static bool noskip_turns=getenv("VTX_NOSKIPTURN")!=0;
+	int turn_max=noskip_turns?0:std::min(TheScene->turn_skips,TheScene->max_skips);
 	bool skip=skip_ok && npole && VtxBatch::enabled && use_call_lists
-		&& TheScene->moved() && !turning && !TheScene->capturing()
+		&& TheScene->moved() && (!turning || skipped<turn_max)
 		&& !TheScene->changed_detail() && !TheScene->changed_view()
 		&& !TheScene->changed_file() && !TheScene->changed_render()
 		&& !TheScene->changed_time()
@@ -2267,7 +2279,7 @@ void Map::adapt()
 	}
 	else{
 		vbounds.set_valid(0);
-		if(!TheScene->moved() || turning)
+		if(!TheScene->moved())
 			skip_left=0;
 	}
 	//if(TheScene->automv())
@@ -2341,6 +2353,7 @@ void Map::adapt()
 			    if(idtest)
 			    	glClear(GL_DEPTH_BUFFER_BIT);
 			    vischk(idtest);
+			    frame_ring_hook();   // show a buffered frame if one is due (SceneClass.cpp)
 				dv=vnodes-vn;
 				dv=dv<0?-dv:dv;
 				npole->visit(&MapNode::sizechk);
@@ -2349,6 +2362,7 @@ void Map::adapt()
 
 			ADAPT_CYCLE; // squares pass
 			ADAPT_CYCLE; // diamonds pass
+			frame_ring_hook();
 
 			if(Adapt.show_steps())
 			    break;
@@ -2403,15 +2417,24 @@ void Map::adapt()
 		else {
 			triangles.free();
 		}
+		// (not between the vischk above and here: find_limits reads its depth)
+		frame_ring_hook();
 	}
 	if(!skip && mcount>0){
 		// skips for the next frames: from the share of the mesh this adapt
 		// changed, per frame since the last adapt (the skipped frames' moves
-		// add up in it). Slow: 2 (adapt every 3rd frame), normal: 1, fast: 0
-		double r=size>0?(double)(mcreated+mdeleted)/size/(skipped+1):1;
+		// add up in it). The mesh may lag the view by adapt_tol before it
+		// is adapted again: n skips let n+1 frames of change add up, so
+		// n=tol/r-1 (tol 0.15: 2 skips at r 0.05, 1 at 0.075, 0 at 0.15),
+		// at most max_skips
+		double r=size>0?(mcreated+ADAPT_DEL_WEIGHT*mdeleted)/size/(skipped+1):1;
 		skip_left=0;
-		if(TheScene->moved() && !turning)
-			skip_left=r<ADAPT_SKIP2?2:(r<ADAPT_SKIP1?1:0);
+		if(TheScene->moved()){   // (turns: also limited by turn_skips, above)
+			double tol=TheScene->adapt_tol;
+			int smax=TheScene->max_skips;
+			double n=r>0?floor(tol/r)-1:smax;
+			skip_left=(int)clamp(n,0,smax);
+		}
 		skipped=0;
 		stale=false;
 	}

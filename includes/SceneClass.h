@@ -171,8 +171,10 @@ public:
 	View       *view;
 	FrameMgr   *views;
 	FrameMgr   *movie;
-	int         inter_frames;
+	int         inter_frames;  // Movie Record: frames per path step (interpolated; Movie dialog)
 	int         inter_index;
+	int         movie_fps;     // frames per second of the video (Save, Test; Movie dialog)
+	bool        record_armed;  // path Record pressed with Autostart: starts with auto-move (render)
 	int         frame_index;
 	double      animate_rate;
 	double      playback_rate;

@@ -47,6 +47,9 @@ class VtxMovieDialog: public wxFrame {
 	wxButton *m_test_movie;
 	wxButton *m_save_movie;
 	wxButton *m_play_movie;
+	wxChoice *m_inter_frames;   // Scene::inter_frames
+	wxCheckBox *m_autostart;    // path Record waits for auto-move (Scene::record_armed)
+	wxChoice *m_movie_fps;      // Scene::movie_fps
 
     wxString   m_last_path;
     wxString   m_last_movie;
@@ -96,6 +99,9 @@ public:
     void OnUpdateRecordMovie(wxUpdateUIEvent& event);
     void OnUpdateRecordPath(wxUpdateUIEvent& event);
     void OnUpdateTestMovie(wxUpdateUIEvent& event);
+    void OnInterFrames(wxCommandEvent& event);
+    void OnMovieFps(wxCommandEvent& event);
+    void OnUpdateMovieRates(wxUpdateUIEvent& event);
     void OnUpdateSaveMovie(wxUpdateUIEvent& event);
     void OnUpdatePlayPath(wxUpdateUIEvent& event);
     void OnUpdateSavePath(wxUpdateUIEvent& event);
