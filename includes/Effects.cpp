@@ -1233,11 +1233,14 @@ bool EffectsMgr::render_place_map(int w, int h)
 	int S=pmap_size;
 
 
-	// splits: level 0 from the eye to 1% of the range (at least 20 ft),
-	// the rest log spaced
+	// splits: level 0 from the eye to its height above the ground (3 to
+	// 20 ft: near the ground the plants right in front need fine texels,
+	// thin blades' shadows break up otherwise), the rest log spaced
 	dp*=1.05;
-	double s1=0.01*dp;
-	if(s1<20*FEET)
+	double s1=TheScene->height;
+	if(s1<3*FEET)
+		s1=3*FEET;
+	if(s1>20*FEET)
 		s1=20*FEET;
 	if(s1>0.5*dp)
 		s1=0.5*dp;
@@ -1357,6 +1360,12 @@ bool EffectsMgr::render_place_map(int w, int h)
 		GLdouble vp[16]={0.5*S,0,0,0, 0,0.5*S,0,0, 0,0,0.5,0, 0.5*S,0.5*S+k*S,0.5,1};
 		TheScene->getMatrix(GL_PROJECTION, proj);
 		CMmmul(vp, proj, pmat[k], 4);
+		if(!nc){                     // empty: every point off the map (shadows.frag skips it)
+			for(int i=0;i<16;i++)
+				pmat[k][i]=0;
+			pmat[k][12]=-10;
+			pmat[k][15]=1;
+		}
 		if(nc){
 			shadow_vcnt=drawn++;     // plants rebuild their geometry (moved) only on the first view
 			place_pass=true;

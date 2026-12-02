@@ -918,7 +918,7 @@ double PlantObjMgr::maxDist(){
 }
 // plants at least minpts pixels on screen: base (dropped as in render()) up
 // along the surface normal by the plant's height (~size*PSCALE, a little
-// more for branches above the trunk), grown by half that for the spread
+// more for branches above the trunk), grown by that for the spread
 void PlantObjMgr::freeAll(){
 	data.free();
 	plantCache.clear();
@@ -934,7 +934,7 @@ void PlantObjMgr::getCasters(std::vector<PlaceCaster> &out, double minpts){
 		PlaceCaster c;
 		c.a=s->vertex*(1-s->radius*pmgr->drop);   // (the view object's coordinates)
 		c.b=c.a+up*(1.2*h);
-		c.r=0.6*h;
+		c.r=h;     // (wide bushes spread about their height each side)
 		c.dist=s->dist;
 		out.push_back(c);
 	}

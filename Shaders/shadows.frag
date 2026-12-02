@@ -206,21 +206,25 @@ uniform float psize;
 #ifndef PM_BLUR
 #define PM_BLUR 4.0     // jitter radius scale (the cascades' fwidth*views at 4 views)
 #endif
-float placeLit(vec3 P){
-	float zv=length(P);
-	int k=PLEVELS-1;
-	for(int i=PLEVELS-1;i>=0;i--)
-		if(zv<psplits[i+1])
-			k=i;
-	if(zv>psplits[PLEVELS])
-		return 1.0;                        // beyond the farthest placement
+#define PM_BAND 0.15    // blend band past each split (the maps' overlap)
+
+// texels per eye space unit in level k (the light view's x scale)
+float pmTexels(int k){
+	mat4 m=pmats[k];
+	return length(vec3(m[0][0],m[1][0],m[2][0]));
+}
+
+// level k's lit fraction, jitter radius rw in eye space units
+float placeLevel(int k, vec3 P, float rw){
 	vec4 sc=pmats[k]*vec4(P,1.0);
 	sc/=sc.w;
 	vec2 lo=vec2(0.5,float(k)*psize+0.5);  // (samples stay in the level)
 	vec2 hi=vec2(psize-0.5,float(k+1)*psize-0.5);
 	if(sc.x<lo.x || sc.x>hi.x || sc.y<lo.y || sc.y>hi.y || sc.z>=1.0)
-		return 1.0;                        // outside the map
-	float blur=fwidth*PM_BLUR;
+		return -1.0;                       // outside the map (or an empty level): no casters
+	float blur=rw*pmTexels(k);
+	if(fwidth>0.0)
+		blur=max(blur,max(0.5,0.5*fwidth*PM_BLUR));  // (thin blades' shadows break up below that)
 	vec3 jcoord=vec3(gl_FragCoord.xy,0.0);
 	float s=0.0;
 	for(int i=0;i<4;i++){
@@ -238,6 +242,37 @@ float placeLit(vec3 P){
 		s+=PLOOKUP(o.zw);
 	}
 	return s/72.0;
+}
+
+// the level by eye distance. The jitter radius is a ground size that grows
+// with distance: each level's far end keeps its fwidth*PM_BLUR texels, and
+// in between it runs linearly from the previous level's, so it doesn't jump
+// at a split (level 0, nearest the eye, or after an empty level keeps its
+// far end's throughout). Just past a split the previous level (its map
+// reaches 15% further) fades into this one, where both have the point
+float placeLit(vec3 P){
+	float zv=length(P);
+	if(zv>psplits[PLEVELS])
+		return 1.0;                        // beyond the farthest placement
+	int k=PLEVELS-1;
+	for(int i=PLEVELS-1;i>=0;i--)
+		if(zv<psplits[i+1])
+			k=i;
+	float a=psplits[k];
+	float b=psplits[k+1];
+	float F=fwidth*PM_BLUR;
+	float rb=F/pmTexels(k);
+	float tp=k>0?pmTexels(k-1):0.0;
+	float ra=tp>0.0?F/tp:rb;
+	float rw=mix(ra,rb,clamp((zv-a)/(b-a),0.0,1.0));
+	float lit=placeLevel(k,P,rw);
+	if(tp>0.0 && zv<a*(1.0+PM_BAND)){
+		float t=smoothstep(0.0,1.0,(zv/a-1.0)/PM_BAND);
+		float prev=t<1.0?placeLevel(k-1,P,rw):-1.0;
+		if(prev>=0.0)
+			lit=lit<0.0?prev:mix(prev,lit,t);
+	}
+	return lit<0.0?1.0:lit;
 }
 #endif
 

@@ -553,7 +553,7 @@ public:
     bool   place_pass;       // drawing that map: placements only
     bool   place_active;     // this light's eye pass reads it
     bool   zpre_pass;        // height mode eye pass depth prepass (march only visible pixels)
-    enum { PLEVELS=4 };      // its levels: log spaced eye distance slices
+    enum { PLEVELS=6 };      // its levels: log spaced eye distance slices
     GLdouble pmat[PLEVELS][16];      // eye space -> level texels (stacked in y), depth 0..1
     double   psplit[PLEVELS+1];      // level k: eye distances psplit[k]..psplit[k+1]
     double   psize;                  // texels per level (square)
