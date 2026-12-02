@@ -131,6 +131,7 @@ public:
 	TerrainProperties *tp;
 
 	static bool use_call_lists;
+	unsigned int mesh_version;  // counts adapts that may change this mesh (height map shadows)
 	static bool use_triangle_lists;
 	static int maxtesslevel;
 

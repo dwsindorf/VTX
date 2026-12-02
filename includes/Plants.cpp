@@ -907,6 +907,38 @@ bool PlantObjMgr::setProgram(){
 	randval=l;
 	return true;
 }
+double PlantObjMgr::maxDist(){
+	double d=0;
+	for(int i=0;i<data.size;i++){
+		double di=data[i]->dist+data[i]->radius;
+		if(di>d)
+			d=di;
+	}
+	return d;
+}
+// plants at least minpts pixels on screen: base (dropped as in render()) up
+// along the surface normal by the plant's height (~size*PSCALE, a little
+// more for branches above the trunk), grown by half that for the spread
+void PlantObjMgr::freeAll(){
+	data.free();
+	plantCache.clear();
+}
+void PlantObjMgr::getCasters(std::vector<PlaceCaster> &out, double minpts){
+	for(int i=0;i<data.size;i++){
+		PlaceData *s=data[i];
+		if(s->pts<minpts)
+			continue;
+		PlantMgr *pmgr=(PlantMgr*)s->mgr;
+		double h=s->radius*PSCALE;
+		Point up=s->vertex.normalize();
+		PlaceCaster c;
+		c.a=s->vertex*(1-s->radius*pmgr->drop);   // (the view object's coordinates)
+		c.b=c.a+up*(1.2*h);
+		c.r=0.6*h;
+		c.dist=s->dist;
+		out.push_back(c);
+	}
+}
 void PlantObjMgr::render_zvals(){
 	if(objs.size==0)
 		return;
@@ -1566,7 +1598,9 @@ void TNBranch::init(){
 	if(!left)
 		return;
 	INIT;
-	texture_id=0;
+	// keep texture_id: init() runs again on every time step while time is
+	// animated, and zeroing it here orphaned the GL texture each time (~5 MB a
+	// branch image per frame). setPlantImage() frees it when the image changes
 	if(arglist.size==0)
 		getArgs();
 	getTextureImage();
@@ -1661,8 +1695,9 @@ bool TNBranch::setProgram(){
 // TNBranch::setImage(char *name) set image texture
 //-------------------------------------------------------------
 void TNBranch::setPlantImage(char *name){
+	bool changed=strcmp(name,image_file)!=0 || !image; // setImage() reloads only then
 	setImage(name);
-	if(image)
+	if(image && changed)
 		invalidateTexture();
 }
 void TNBranch::setColorFromExpr(){

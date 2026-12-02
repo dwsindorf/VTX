@@ -217,6 +217,8 @@ public:
     
 	void free();
 	int placements(){ return objs.size ? LS().data.size : 0;}
+	static double maxDist();   // farthest placement from the eye (+ its radius), all layers
+	static void getCasters(std::vector<PlaceCaster> &out, double minpts);
 	void collect();
 	const char *name() { return "Rocks3D";}
     bool setProgram();

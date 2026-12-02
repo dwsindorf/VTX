@@ -15,7 +15,19 @@ class EffectsMgr : public RasterMgr
 	GLuint jitterTextureId;
 	GLuint shadow_map_height;
 	GLuint shadow_map_width;
+	GLuint heightMapFBO;     // height map shadows: HLEVELS nested square maps
+	GLuint heightTextureId;  // stacked in y (level 0 = coarsest, at the bottom)
+	int    hmap_size;        // texels per level (square)
+	bool   height_valid[HLEVELS]; // the level holds a map
+	Point  height_eye[HLEVELS];   // eye over the planet when the level was drawn
+	double height_R;              // level 0 half width
+	void   initHeightMap();
+	GLuint placeMapFBO;      // height mode placement shadows: PLEVELS square
+	GLuint placeTextureId;   // light view maps stacked in y (level 0 = nearest)
+	int    pmap_size;        // texels per level (square)
+	void   initPlaceMap();
 public:
+	static const double HSCALE;  // size ratio of the nested height maps (HLEVELS)
     // called between the effects pass and postproc (EffectsMgr::apply):
     // reads the effects output (FBOTex3/FBOTex4), writes attachments 0/1;
     // returns true if it wrote them (postproc then reads FBOTex1/FBOTex2).
@@ -65,6 +77,8 @@ public:
 	void applyShadows();
 	void init_shadows();
  	void render_shadows();
+ 	void render_height_map(int w, int h);
+ 	bool render_place_map(int w, int h);
  	void setShadowProj(bool b);
  	bool shadowProj() { return shadow_proj;}
 };

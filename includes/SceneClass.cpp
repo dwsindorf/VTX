@@ -22,6 +22,7 @@
 #include "KeyIF.h"
 #include "Sprites.h"
 #include "Plants.h"
+#include "Rocks.h"
 #include <math.h>
 #include <stdio.h>
 #include <GLSLMgr.h>
@@ -980,7 +981,12 @@ void Scene::open(char *fn)
 	reset();
 	rendering=false;
 	PlacementMgr::free_htable();
-	
+	// the plants' and rocks' collected placements are static and point into
+	// the old scene (their managers, plants): the next frame's shadow passes
+	// draw them before the new scene's render collects its own -> crash
+	PlantObjMgr::freeAll();
+	Rock3DObjMgr::freeAll();
+
 	set_action("Building..");
 	timing_start=clock();
 	timer.start();
@@ -2248,7 +2254,7 @@ void Scene::set_frame(ViewFrame *v)
 		// playing yet), which needs the full re-adapt (as a move it showed
 		// the old, coarse mesh), and when saving movie frames with no skips
 		// (Motion controls: 0 skips, full quality as before)
-		if(!playing() || (capturing() && max_skips==0)){
+		if(!playing() || (capturing() && skip_max()==0)){
 			clr_moved();
 			set_changed_detail();
 			set_changed_time();
@@ -2906,6 +2912,24 @@ static void frame_ring_present(){
 	glDisable(GL_SCISSOR_TEST);
 	glDisable(GL_STENCIL_TEST);
 	glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+	// fixed function: every unit left enabled by the render in progress
+	// (often unit 1, 2D) also modulates the quad with whatever it has bound:
+	// shown frames came out dark or tinted now and then. Only unit 0's 2D
+	// (glPopAttrib restores the enables)
+	{
+		GLint nunits=4;
+		glGetIntegerv(GL_MAX_TEXTURE_UNITS,&nunits);
+		for(int u=nunits-1;u>=0;u--){
+			glActiveTexture(GL_TEXTURE0+u);
+			glDisable(GL_TEXTURE_1D);
+			glDisable(GL_TEXTURE_2D);
+			glDisable(GL_TEXTURE_3D);
+			glDisable(GL_TEXTURE_RECTANGLE_ARB);
+			glDisable(GL_TEXTURE_CUBE_MAP);
+			glDisable(GL_TEXTURE_GEN_S);
+			glDisable(GL_TEXTURE_GEN_T);
+		}
+	}
 	glEnable(GL_TEXTURE_2D);
 	glBindTexture(GL_TEXTURE_2D,fr_tex[fr_head]);
 	glTexEnvi(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE);

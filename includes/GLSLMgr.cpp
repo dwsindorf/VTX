@@ -361,7 +361,11 @@ void GLSLMgr::drawFrameBuffer(){
 	glDisable(GL_TEXTURE_3D);
 	glTexEnvf(GL_POINT_SPRITE, GL_COORD_REPLACE, GL_FALSE);
 
-	glPushMatrix();
+	// no push/pop here: a glPushMatrix() in the caller's matrix mode (usually
+	// modelview) popped from the projection stack leaked one modelview entry
+	// per call, so after ~32 animated frames the stack overflowed and later
+	// pushes (placements: plants, rocks) failed. Callers get both matrices
+	// as identity and projection mode, as before.
 	glMatrixMode(GL_MODELVIEW);
 	glLoadIdentity();
 	glMatrixMode(GL_PROJECTION);
@@ -380,7 +384,6 @@ void GLSLMgr::drawFrameBuffer(){
 		glTexCoord2f(1.0f, 0.0f);     // lower right
 		glVertex3f(1.0f, -1.0f, -0.5);
 	glEnd();
-	glPopMatrix();
 
 	glEnable(GL_DEPTH_TEST);
 	glDepthMask(GL_TRUE);

@@ -95,8 +95,8 @@ int KeyIF::standard_key(unsigned &state, unsigned key)
         TheScene->set_changed_detail();
 		break;
 	case KEY_TEST6:
-		Raster.set_cascades(!Raster.cascades());
-		cout<<"cascades="<<Raster.cascades()<<endl;
+		Raster.set_shadow_mode((Raster.shadow_mode()+1)%3);  // height, cascades, fixed
+		cout<<"shadow mode="<<Raster.shadow_mode()<<endl;
 		TheScene->set_moved();
 		TheScene->set_changed_render();
 		break;

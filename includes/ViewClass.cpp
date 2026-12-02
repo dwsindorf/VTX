@@ -126,6 +126,7 @@ void View::reset()
 	hmul=vmul=1;
 	adapt_tol=0.15;
 	max_skips=4;
+	skips_on=true;
 	turn_skips=1;
 	buffered=true;
 	bank=0.25;
@@ -178,6 +179,7 @@ void View::reset(View *v)
 	vmul=v->vmul;
 	adapt_tol=v->adapt_tol;
 	max_skips=v->max_skips;
+	skips_on=v->skips_on;
 	turn_skips=v->turn_skips;
 	buffered=v->buffered;
 	bank=v->bank;
@@ -963,6 +965,40 @@ void View::perspective(GLdouble f, GLdouble a, GLdouble zn, GLdouble zf,
 }
 
 //-------------------------------------------------------------
+// View::orthoview() square orthographic view of half width w
+// from e toward c (as perspective(f,a,zn,zf,e,c,n))
+//-------------------------------------------------------------
+void View::orthoview(GLdouble w, GLdouble zn, GLdouble zf,
+                       Point &e,Point &c, Point &n)
+{
+	setMatrixMode(GL_PROJECTION);
+    loadIdentity();
+	ortho(-w, w, -w, w, zn, zf);
+	lookat(e,c,n);
+	getMatrix(GL_PROJECTION, projMatrix);
+	loadMatrix(1);
+	setMatrixMode(GL_MODELVIEW);
+    loadIdentity();
+}
+
+//-------------------------------------------------------------
+// View::orthobox() orthographic view of the box l..r, b..t (zn..zf deep)
+// from e toward c (any box, as orthoview's square one)
+//-------------------------------------------------------------
+void View::orthobox(GLdouble l, GLdouble r, GLdouble b, GLdouble t,
+		GLdouble zn, GLdouble zf, Point &e,Point &c, Point &n)
+{
+	setMatrixMode(GL_PROJECTION);
+    loadIdentity();
+	ortho(l, r, b, t, zn, zf);
+	lookat(e,c,n);
+	getMatrix(GL_PROJECTION, projMatrix);
+	loadMatrix(1);
+	setMatrixMode(GL_MODELVIEW);
+    loadIdentity();
+}
+
+//-------------------------------------------------------------
 // View::perspective() set perspective projection matrix
 //-------------------------------------------------------------
 void View::perspective(GLdouble fv, GLdouble a, GLdouble zn, GLdouble zf)
@@ -1066,7 +1102,7 @@ void View::fustrum(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top,
 }
 
 //-------------------------------------------------------------
-// View::ortho() set orthoganal projection matrix	(untested)
+// View::ortho() set orthoganal projection matrix (same as glOrtho)
 //-------------------------------------------------------------
 void View::ortho(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top,
                    GLdouble zn, GLdouble zf)
@@ -1074,9 +1110,9 @@ void View::ortho(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top,
 #ifdef MATRIX_MGR
 	Matrix M;
     Matrix R;
-    double tx=(right+left)/(-top+bottom);
-    double ty=-zf+zf;
-    double tz=-zf-zn;
+    double tx=-(right+left)/(right-left);
+    double ty=-(top+bottom)/(top-bottom);
+    double tz=-(zf+zn)/(zf-zn);
     double A=2/(right-left);
     double B=2/(top-bottom);
     double C=-2/(zf-zn);

@@ -579,6 +579,38 @@ void Rock3DObjMgr::collect() {
        data.sort();
 }
 
+double Rock3DObjMgr::maxDist(){
+	double d=0;
+	for(auto &l:layers){
+		ValueList<PlaceData*> &data=l.second.data;
+		for(int i=0;i<data.size;i++){
+			double di=data[i]->dist+data[i]->radius;
+			if(di>d)
+				d=di;
+		}
+	}
+	return d;
+}
+// rocks that are drawn (getLODResolution) and at least minpts pixels on
+// screen: center sunk as in render(), half size PSCALE*radius (+20%)
+void Rock3DObjMgr::getCasters(std::vector<PlaceCaster> &out, double minpts){
+	for(auto &l:layers){
+		ValueList<PlaceData*> &data=l.second.data;
+		for(int i=0;i<data.size;i++){
+			PlaceData *s=data[i];
+			if(s->pts<minpts || Rock3DMgr::getLODResolution(floor(s->pts))==0)
+				continue;
+			Rock3DMgr *pmgr=(Rock3DMgr*)s->mgr;
+			Point up=s->vertex.normalize();
+			double dscale=PSCALE*pmgr->drop*(1-0.5*pmgr->comp)*0.5;
+			PlaceCaster c;
+			c.a=c.b=s->vertex-up*(s->radius*dscale);   // (the view object's coordinates)
+			c.r=1.2*PSCALE*s->radius;
+			c.dist=s->dist;
+			out.push_back(c);
+		}
+	}
+}
 void Rock3DObjMgr::render_zvals(){
 	if(objs.size==0)
 		return;

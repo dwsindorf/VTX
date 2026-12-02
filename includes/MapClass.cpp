@@ -296,6 +296,7 @@ int Map::maxtesslevel=5;
 Map::Map(double r)
 {
 	static int init_flag=1;
+	mesh_version=0;
 	if(init_flag){
 		add_initializer(init_map_specs);
 		add_finisher(show_node_specs);
@@ -848,6 +849,11 @@ void Map::shadow_normals()
 {
 	make_current();
 	//cout<<"void Map::shadow_normals()"<<endl;
+	if(Raster.height_active && object==TheScene->viewobj){ // height map shadows (RasterMgr::set_hmat)
+		glGetDoublev(GL_MODELVIEW_MATRIX,Raster.hmv_now);
+		Raster.hx_now=TheScene->eyeref()?TheScene->xpoint:Point(0,0,0);
+		Raster.hmv_valid=true;
+	}
 
 	glPolygonMode(GL_FRONT,GL_FILL);
 	glCullFace(GL_BACK);
@@ -903,8 +909,21 @@ void Map::shadow_normals()
 //-------------------------------------------------------------
 void Map::render_zvals()
 {
+	if(Raster.place_pass && object!=TheScene->viewobj) // placement map: the view object's placements only
+		return;
+	if(Raster.place_probe){ // placement map fit: the frame the placements are drawn in (no drawing)
+		glGetDoublev(GL_MODELVIEW_MATRIX,Raster.pmv);
+		Raster.px=TheScene->xpoint;
+		Raster.place_probed=true;
+		return;
+	}
 	make_current();
 	//cout<<"void Map::render_zvals()"<<endl;
+	if(Raster.height_pass && object==TheScene->viewobj) // height maps are fixed to this (RasterMgr::set_hmat)
+	{
+		glGetDoublev(GL_MODELVIEW_MATRIX,Raster.hmv_cur);
+		Raster.hx_cur=TheScene->eyeref()?TheScene->xpoint:Point(0,0,0);
+	}
 
 	GLSLMgr::beginRender();
 	//glFlush();
@@ -951,16 +970,18 @@ void Map::render_zvals()
 		Td.tp=tp;
 	    if(!visid(tid))
 	       continue;
-		if(Render.draw_szvals()){
+		if(Render.draw_szvals() && !Raster.height_pass){ // height map: terrain only
 			if(tid==ID0)
 				Td.render_zvals();
 			tp->render_zvals();
 		}
+		if(Raster.place_pass)  // placement map: no terrain
+			continue;
 	    if(Render.draw_szvals())
-	    	Raster.setProgram(Raster.SHADOW_ZVALS);	    
+	    	Raster.setProgram(Raster.SHADOW_ZVALS);
 	    npole->render_vertex();
 	}
-	if(waterpass() && Render.show_water() ){
+	if(waterpass() && Render.show_water() && !Raster.height_pass && !Raster.place_pass){ // (water would cover the bottom)
 		tid=WATER;
 		Raster.surface=2;  // water pass
 	    if(Render.draw_szvals())
@@ -1534,7 +1555,7 @@ void  Map::render_objects(PlaceObjMgr &mgr){
 	//cout<<"Map::render_objects moved="<<moved<<" shadow:"<<TheScene->shadows_mode()<<endl;
 	double d0=clock();
 	if(!moved){
-		mgr.render();	 // create and/or render PlaceObj vertex array	
+		mgr.render();	 // create and/or render PlaceObj vertex array
 #ifdef PRINT_PLACEMENT_TIMING
 		double d1=clock();
 		cout<<mgr.name()<<" TID:"<<Td.tp->id<<" Objects:"<<mgr.objects()<<" Placements:"<<mgr.placements()
@@ -2262,7 +2283,10 @@ void Map::adapt()
 	}
 	static bool skip_ok=getenv("VTX_ADAPTALL")==0;
 	static bool noskip_turns=getenv("VTX_NOSKIPTURN")!=0;
-	int turn_max=noskip_turns?0:std::min(TheScene->turn_skips,TheScene->max_skips);
+	// turns skip only while auto-moving or playing a path: turning with the
+	// keys alone adapts every frame (the terrain turned into view is fresh)
+	bool auto_motion=TheScene->automv() || TheScene->playing();
+	int turn_max=(noskip_turns || !auto_motion)?0:std::min(TheScene->turn_skips,TheScene->skip_max());
 	bool skip=skip_ok && npole && VtxBatch::enabled && use_call_lists
 		&& TheScene->moved() && (!turning || skipped<turn_max)
 		&& !TheScene->changed_detail() && !TheScene->changed_view()
@@ -2331,6 +2355,7 @@ void Map::adapt()
 	}
 	//if(!test2)
 	if(!skip && ADAPT_NEEDED) {
+		mesh_version++;
 		set_end_adapt(0);
 		converged=0;
 		Raster.set_draw_nvis(1);
@@ -2431,7 +2456,7 @@ void Map::adapt()
 		skip_left=0;
 		if(TheScene->moved()){   // (turns: also limited by turn_skips, above)
 			double tol=TheScene->adapt_tol;
-			int smax=TheScene->max_skips;
+			int smax=TheScene->skip_max();   // (0: Skip unchecked)
 			double n=r>0?floor(tol/r)-1:smax;
 			skip_left=(int)clamp(n,0,smax);
 		}

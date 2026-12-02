@@ -25,7 +25,9 @@ LIBS      =  -lgomp $(GLIBS) $(X11)
 LIBPATH       = .;$(JOGL_LIB)
 CLASSPATH    = ".;$(JOGL_LIB)/jogl.jar;$(JOGL_LIB)/gluegen-rt.jar"
 INCS  		= -I../jpeglib
-OPTLVL     = -O3
+# -msse4.1: floor(), ceil() etc. as single instructions (Perlin noise 2.2x
+# faster, same results). Needs an SSE4.1 CPU (any x86-64 since ~2008)
+OPTLVL     = -O3 -msse4.1
 
 #DEFINES	      = -D$(PLATFORM)  -w -DUSE_GLEE -DUSE_MGR_MATRIX
 DEFINES	      = -D$(PLATFORM) $(MAXRGB) -Wall -Wno-non-virtual-dtor -fno-strict-aliasing -fpermissive

@@ -41,6 +41,7 @@ protected:
 	wxStaticText *m_vrate;      // .. a vertical step
 	SliderCtrl *AdaptLagSlider; // View::adapt_tol (in %)
 	wxChoice *m_max_skips;      // View::max_skips
+	wxCheckBox *m_skips_on;     // View::skips_on
 	SliderCtrl *BankSlider;     // View::bank
 	wxCheckBox *m_bank_on;      // View::bank_on
 	wxChoice *m_turn_skips;     // View::turn_skips
@@ -61,6 +62,7 @@ protected:
 	wxChoice *keep_tmps;
 	wxChoice *use_tmps;
 	wxChoice *shadow_views;
+	wxChoice *shadow_mode;
 
 	wxCheckBox *m_forward_time;
 
@@ -76,7 +78,6 @@ protected:
 	wxCheckBox *m_grid;
 	wxCheckBox *m_contours;
 	wxCheckBox *m_autogrid;
-	wxCheckBox *m_cascades;
 
 	wxCheckBox *m_occlusion;
 	wxCheckBox *m_clip;
@@ -88,8 +89,6 @@ protected:
 	SliderCtrl *HDRMinSlider;
 	SliderCtrl *HDRMaxSlider;
 	SliderCtrl *ShadowBlurSlider;
-	SliderCtrl *ShadowFovSlider;
-	SliderCtrl *ShadowDovSlider;
 	SliderCtrl *SpikeAmountSlider;
 	SliderCtrl *SpikeLengthSlider;
 	SliderCtrl *SpikeAngleSlider;
@@ -132,8 +131,6 @@ public:
 		delete HDRMinSlider;
 		delete HDRMaxSlider;
 		delete ShadowBlurSlider;
-		delete ShadowFovSlider;
-		delete ShadowDovSlider;
 		delete SpikeAmountSlider;
 		delete SpikeLengthSlider;
 		delete SpikeAngleSlider;
@@ -163,6 +160,7 @@ public:
 	void OnAdaptLagSlider(wxScrollEvent& event);
 	void OnAdaptLagText(wxCommandEvent& event);
 	void OnMaxSkips(wxCommandEvent& event);
+	void OnSkipsOn(wxCommandEvent& event);
 	void OnBankSlider(wxScrollEvent& event);
 	void OnBankText(wxCommandEvent& event);
 	void OnBankOn(wxCommandEvent& event);
@@ -280,9 +278,6 @@ public:
     void OnUpdateShowMask(wxUpdateUIEvent& event) {
     	event.Check(Raster.filter_show());
     }
-    void OnUpdateCascades(wxUpdateUIEvent& event) {
-    	event.Check(Raster.cascades());
-    }
     void OnUpdateWater(wxUpdateUIEvent& event) {
     	event.Check(Render.show_water());
     }
@@ -367,8 +362,8 @@ public:
         TheScene->set_changed_render();
     }
 
-    void OnCascades(wxCommandEvent& event){
-    	Raster.set_cascades(event.IsChecked());
+    void OnShadowMode(wxCommandEvent& event){
+    	Raster.set_shadow_mode(event.GetSelection());
         TheScene->set_changed_render();
     }
 
@@ -449,8 +444,6 @@ public:
     DEFINE_SLIDER_VAR_EVENTS(ShadowBlur,Raster.shadow_blur)
     DEFINE_SLIDER_VAR_EVENTS(HDRMax,Raster.hdr_max_base)
     DEFINE_SLIDER_VAR_EVENTS(HDRMin,Raster.hdr_min_base)
-    DEFINE_SLIDER_VAR_EVENTS(ShadowFov,Raster.shadow_fov)
-    DEFINE_SLIDER_VAR_EVENTS(ShadowDov,Raster.shadow_dov)
 
 // Star Spikes: scene variables (saved with the scene), drawn again
 #define DEFINE_SPIKE_SLIDER_EVENTS(NAME,VAR) \

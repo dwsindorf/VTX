@@ -25,7 +25,8 @@ LIBS      = $(GLIBS) $(X11)
 LIBPATH       = .;$(JOGL_LIB)
 CLASSPATH    = ".;$(JOGL_LIB)/jogl.jar;$(JOGL_LIB)/gluegen-rt.jar"
 INCS  		= -I../jpeglib
-OPTLVL     = -g 
+# -msse4.1: as Release (see there)
+OPTLVL     = -g -msse4.1
 
 #DEFINES	      = -D$(PLATFORM)  -w -DUSE_GLEE -DUSE_MGR_MATRIX
 DEFINES	      = -D$(PLATFORM) $(MAXRGB) -Wall -Wno-non-virtual-dtor -fno-strict-aliasing -fpermissive

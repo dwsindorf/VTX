@@ -83,13 +83,14 @@ protected:
 		DEBUG_SHADOWS	= 0x00100000,
 		SPRITES		    = 0x00200000,
 		CASCADES		= 0x00400000,
+		HEIGHT_SHADOWS	= 0x00800000,  // terrain shadows marched in a height map (+ placement maps)
 
 		SDEFAULTS       = DPTEST|SOFT_EDGES|BGSHADOWS|MAX_VIEW|SPRITES,
 		NEEDS_AUXBUF    = REFLECTIONS|FOG,
 		NEEDS_PIXBUF    = DOSHADOWS|WATERDEPTH|REFLECTIONS|HAZE|FOG|WATERMOD,
 		NEEDS_ZBUF1     = WATERDEPTH|SHADOWS|FOG|HAZE,
 		NEEDS_ZBUF2     = WATERDEPTH,
-		DEFAULTS		= WDEFAULTS|FDEFAULTS|SDEFAULTS|DOHDR|CASCADES
+		DEFAULTS		= WDEFAULTS|FDEFAULTS|SDEFAULTS|DOHDR|HEIGHT_SHADOWS
 	};
 
 
@@ -356,6 +357,15 @@ public:
 
 	void set_cascades(int c)		{ BIT_SET(options,CASCADES,c);}
 	int  cascades()					{ return options & CASCADES?1:0;}
+	void set_height_shadows(int c)	{ BIT_SET(options,HEIGHT_SHADOWS,c);}
+	int  height_shadows()			{ return options & HEIGHT_SHADOWS?1:0;}
+
+	// shadow mode (the scene Render tab's pulldown): one of the above or
+	// neither. Height and Cascades apply to surface views of the view
+	// object; other views (and Fixed) use the fixed light views
+	enum { SHADOW_HEIGHT=0, SHADOW_CASCADES=1, SHADOW_FIXED=2 };
+	int  shadow_mode()				{ return height_shadows()?SHADOW_HEIGHT:cascades()?SHADOW_CASCADES:SHADOW_FIXED;}
+	void set_shadow_mode(int m)		{ set_height_shadows(m==SHADOW_HEIGHT); set_cascades(m==SHADOW_CASCADES);}
 
 	int  reflections()				{ return options & REFLECTIONS?1:0;}
 	void set_reflections(int c)		{ BIT_SET(options,REFLECTIONS,c);}
@@ -515,7 +525,43 @@ public:
     virtual void shadow_light();
     
     virtual bool shouldUseCascades();
-    
+    bool shouldUseHeightShadows();
+    double visibleRange();
+
+    // height map shadows (render_height_map): the terrain drawn once from
+    // above, eye pixels march toward the light through it (shadows.frag)
+    bool   height_pass;      // drawing the height map: terrain only
+    bool   height_active;    // this frame's shadows use the height map
+    // per level (nested maps, each drawn when its eye move limit is reached)
+    enum { HLEVELS=5 };      // nested height maps, each HSCALE x finer than the last
+    GLdouble hmat[HLEVELS][16];      // eye space -> level texels, depth 0..1 (this pass)
+    GLdouble hmat_draw[HLEVELS][16]; // eye space when drawn -> level texels
+    GLdouble hmv_draw[HLEVELS][16];  // terrain modelview when drawn
+    double   htexels[HLEVELS];       // world size of a texel
+    double   hdepths[HLEVELS];       // world depth range
+    Point    hx_draw[HLEVELS];       // eye point (xpoint, eyeref) when drawn
+    GLdouble hmv_cur[16];    // terrain modelview captured by the last height pass draw
+    Point    hx_cur;         // and its eye point (xpoint if eyeref, else 0)
+    GLdouble hmv_now[16];    // terrain modelview in this frame's eye pass
+    Point    hx_now;         // and its eye point
+    bool     hmv_valid;      // hmv_now was captured
+    void     set_hmat();     // hmat from the above: maps are fixed to the terrain
+    double hsize;            // texels per level (square)
+    // placements (plants, rocks) in height mode: they have holes and
+    // overhangs, so they get a light view depth map of their own (as a
+    // cascade, placements only) that the eye pass also reads
+    bool   place_pass;       // drawing that map: placements only
+    bool   place_active;     // this light's eye pass reads it
+    bool   zpre_pass;        // height mode eye pass depth prepass (march only visible pixels)
+    enum { PLEVELS=4 };      // its levels: log spaced eye distance slices
+    GLdouble pmat[PLEVELS][16];      // eye space -> level texels (stacked in y), depth 0..1
+    double   psplit[PLEVELS+1];      // level k: eye distances psplit[k]..psplit[k+1]
+    double   psize;                  // texels per level (square)
+    bool     place_probe;            // Map::render_zvals only records the next two (no drawing)
+    bool     place_probed;
+    GLdouble pmv[16];                // the view object's modelview: placements are drawn
+    Point    px;                     // at pmv*(vertex-px) (px: TheScene->xpoint then)
+
 
 };
 //extern RasterMgr Raster;

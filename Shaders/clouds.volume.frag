@@ -79,7 +79,9 @@ uniform float sun_redden;
 // VOL_SHADOW_MAX   longest ray through the layer (km), for a low sun
 #define VOL_SHADOW 1
 #define VOL_SHADOW_AMP 1.0
+#ifndef VOL_SHADOW_STEPS
 #define VOL_SHADOW_STEPS 4
+#endif
 #define VOL_SHADOW_MAX 40.0
 
 // Point Z value that gives full coverage is 1/VOL_ZGAIN
@@ -120,7 +122,9 @@ uniform float sun_redden;
 // sun light march: VOL_LIGHT_STEPS samples toward the sun, out to where
 // the sun ray leaves the cloud top (at most VOL_LIGHT_MAX km), finer near
 // the sample point
+#ifndef VOL_LIGHT_STEPS
 #define VOL_LIGHT_STEPS 6
+#endif
 #define VOL_LIGHT_MAX 4.0
 // multiple scattering octaves (Hillaire 2016): octave i has extinction
 // VOL_MS_A^i, energy VOL_MS_B^i and phase anisotropy VOL_MS_C^i - the
@@ -156,7 +160,9 @@ uniform float sun_redden;
 // VOL_LIGHT_JITTER: random offset of the light march samples per pixel
 // (breaks up light banding, but adds speckle)
 #define VOL_LIGHT_JITTER 0
+#ifndef VOL_EDGE_SUB
 #define VOL_EDGE_SUB 4
+#endif
 #define VOL_EDGE_D   0.3     // density below which a sample counts as edge
 
 varying vec2 ScreenUV;
@@ -527,6 +533,12 @@ float hg(float c,float g){
 
 // sample spacing: finer near the start of the segment
 #define STEP_LIN 0.3
+// VOL_SHORT  a ray's steps are cut until they're VOL_SHORT*vol_far/vol_steps
+//            apart (VOL_NOSHORT: all rays take vol_steps). 0.2 halves
+//            the cost again but near fog gets grainy (titan.spx)
+#ifndef VOL_SHORT
+#define VOL_SHORT 0.1
+#endif
 float stepT(float x, float L){ return L*(STEP_LIN*x+(1.0-STEP_LIN)*x*x); }
 
 // sine-free hash (Dave Hoskins, "Hash without Sine"): 0..1
@@ -666,6 +678,14 @@ void main(void) {
 	}
 	float L=t1-t0;
 	float N=float(vol_steps);
+#ifndef VOL_NOSHORT
+	// short rays (to near terrain, from inside the layer) don't need all the
+	// steps: enough that they're no coarser than a full length ray's steps
+	// near the eye (VOL_SHORT*vol_far/vol_steps apart; stepT's first step is
+	// STEP_LIN of the mean). Each step costs the full noise wherever the ray
+	// is inside the layer's height band, cloud or clear air
+	N=clamp(ceil(N*L/(VOL_SHORT*vol_far)),16.0,N);
+#endif
 #if VOL_JITTER==1
 	float jitter=hash12(gl_FragCoord.xy);
 #else
@@ -729,7 +749,7 @@ void main(void) {
 	vec3 cB=column(dir*tb,tb);
 
 	for(int i=0;i<256;i++){
-		if(i>=vol_steps || T<0.01)
+		if(float(i)>=N || T<0.01)
 			break;
 		if(i>=i0+VOL_WSTRIDE){
 			i0+=VOL_WSTRIDE;

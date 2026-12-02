@@ -205,6 +205,15 @@ public:
 	bool isEqual(Point4DL &p, int type, int lvl, int inst, int layer);
 };
 
+// a placement's extent for the height mode placement maps
+// (EffectsMgr::render_place_map): segment a..b (the view object's
+// coordinates, as PlaceData::vertex) grown by r
+struct PlaceCaster {
+	Point a,b;
+	double r;
+	double dist;   // from the eye
+};
+
 class PlaceData
 {
 public:

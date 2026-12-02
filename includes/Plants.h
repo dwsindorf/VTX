@@ -286,6 +286,9 @@ public:
 	void updateCache();
 	void clearCache();
 	int placements(){ return data.size;}
+	static double maxDist();   // farthest placement from the eye (+ its radius)
+	static void getCasters(std::vector<PlaceCaster> &out, double minpts);
+	static void freeAll();     // scene teardown: the placements and cache (they point into the old scene)
 	const char *name() { return "Plants";}
 
 };

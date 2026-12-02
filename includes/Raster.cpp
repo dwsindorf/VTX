@@ -326,6 +326,10 @@ RasterMgr::RasterMgr()
 	shadow_zfactor=0.05;
 	shadow_blur=0.2;
 	shadow_test=1;
+	height_pass=height_active=false;
+	place_pass=place_active=zpre_pass=place_probe=place_probed=false;
+	hmv_valid=false;
+	hsize=1;
 	
 	set_bgshadows(0);
 
@@ -556,6 +560,72 @@ bool RasterMgr::shouldUseCascades()
         return false;
     
     return true;
+}
+
+//-------------------------------------------------------------
+// RasterMgr::shouldUseHeightShadows() height map shadows for this frame
+// (surface view of the map's own object, as for cascades)
+//-------------------------------------------------------------
+bool RasterMgr::shouldUseHeightShadows()
+{
+	extern Map *VisMap;
+	if(!height_shadows() || !shadows() || !Render.draw_shaded())
+		return false;
+	if (TheScene->viewtype != SURFACE)
+		return false;
+	if (!TheScene->viewobj || !VisMap || VisMap->object !=TheScene->viewobj)
+		return false;
+	return true;
+}
+
+//-------------------------------------------------------------
+// RasterMgr::set_hmat() eye space -> height map texels for this pass
+// The maps are drawn in the eye space of their frame. A vertex there is
+// P = MV*(W-x): MV the terrain's modelview, W the terrain point and x the
+// eye point xpoint (MapData::point() subtracts it when eyeref is set, at
+// the time the vertex is drawn). Depending on the view either can carry
+// an eye move (a surface view may turn its frame with the eye, through
+// MV, or move xpoint). So a later frame's P is taken back to the terrain
+// and then to the eye space the level was drawn in:
+//   hmat = hmat_draw * MV_draw * T(x_now-x_draw) * inverse(MV_now)
+//-------------------------------------------------------------
+void RasterMgr::set_hmat()
+{
+	GLdouble inv[16],m[16],m2[16];
+	if(hmv_valid)
+		minv(hmv_now,inv,4);
+	for(int k=0;k<HLEVELS;k++){
+		if(!hmv_valid){
+			for(int i=0;i<16;i++) hmat[k][i]=hmat_draw[k][i];
+			continue;
+		}
+		Point dx=hx_now-hx_draw[k];
+		GLdouble T[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, dx.x,dx.y,dx.z,1};
+		CMmmul(T,inv,m,4);
+		CMmmul(hmv_draw[k],m,m2,4);
+		CMmmul(hmat_draw[k],m2,hmat[k],4);
+	}
+}
+
+//-------------------------------------------------------------
+// RasterMgr::visibleRange() distance to the farthest visible map node
+//-------------------------------------------------------------
+double RasterMgr::visibleRange()
+{
+	extern Point VisPoint;
+	extern Map *VisMap;
+	if(!VisMap)
+		return 0;
+	VisMap->get_nodes();
+	std::vector<MapNode*>& nodes = VisMap->node_list;
+	double maxDist = 0;
+	for (MapNode* node : nodes) {
+		if (!node) continue;
+		node->getBounds();
+		double dist = (node->bounds.center() - VisPoint).length()+0.5*node->bounds.extent();
+		if (dist > maxDist) maxDist = dist;
+	}
+	return maxDist;
 }
 
 void RasterMgr::buildCascades(){

@@ -11408,7 +11408,7 @@ CloudLayer::CloudLayer(Orbital *m, double s) : Shell(m,s)
 	vol_mode=0;
 	vol_hvar=2.5;      // km (see setVolumeVars)
 	vol_estr=1;
-	vol_steps=256;
+	vol_steps=200;
 	noise_dp=0;
 	vol_pass=VOL_SKY;
 	EffectsMgr::post_effects_hook=CloudLayer::postEffectsHook;
@@ -12514,12 +12514,27 @@ void CloudLayer::renderVolume(){
 	glMatrixMode(GL_MODELVIEW);
 	glPushMatrix();
 	glLoadIdentity();
-	glBegin(GL_QUADS);
-		glVertex3f(-1.0f,-1.0f,0.0f);
-		glVertex3f( 1.0f,-1.0f,0.0f);
-		glVertex3f( 1.0f, 1.0f,0.0f);
-		glVertex3f(-1.0f, 1.0f,0.0f);
-	glEnd();
+	// Drawn in strips of about 64 rows with a flush after each: one quad
+	// over a big window could run for seconds on the GPU (dense clouds at
+	// pano size), and Windows resets the driver when one job runs past 2 s
+	// (black screen, then the driver crashes VTX). The vertex shader is
+	// linear in the position, so strips give the same pixels.
+	GLint vp[4];
+	glGetIntegerv(GL_VIEWPORT,vp);
+	int nstrips=vp[3]/64;
+	if(nstrips<1)
+		nstrips=1;
+	for(int i=0;i<nstrips;i++){
+		float y0=-1.0f+2.0f*i/nstrips;
+		float y1=-1.0f+2.0f*(i+1)/nstrips;
+		glBegin(GL_QUADS);
+			glVertex3f(-1.0f,y0,0.0f);
+			glVertex3f( 1.0f,y0,0.0f);
+			glVertex3f( 1.0f,y1,0.0f);
+			glVertex3f(-1.0f,y1,0.0f);
+		glEnd();
+		glFinish();
+	}
 	glMatrixMode(GL_PROJECTION);
 	glPopMatrix();
 	glMatrixMode(GL_MODELVIEW);

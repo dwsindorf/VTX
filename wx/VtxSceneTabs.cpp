@@ -7,6 +7,7 @@
 #define LINE_HEIGHT 30
 #define LINE_WIDTH TABS_WIDTH-TABS_BORDER
 #define SLIDER1 100
+#define RLABEL  50   // Render tab labels (narrower than LABEL2: the rows got clipped)
 
 // define all resource ids here
 enum {
@@ -59,10 +60,6 @@ enum {
     ID_SHADOW_BLUR_SLDR,
     ID_SHADOW_BLUR_TEXT,
 	ID_SHADOW_VIEWS,
-    ID_SHADOW_FOV_SLDR,
-    ID_SHADOW_FOV_TEXT,
-    ID_SHADOW_DOV_SLDR,
-    ID_SHADOW_DOV_TEXT,
     ID_SPIKE_AMOUNT_SLDR,
     ID_SPIKE_AMOUNT_TEXT,
     ID_SPIKE_LENGTH_SLDR,
@@ -88,7 +85,7 @@ enum {
 
     ID_CONTOUR_COLOR,
     ID_AUTOGRID,
-    ID_CASCADES,
+    ID_SHADOW_MODE,
     ID_TEXT_COLOR,
 	ID_TEMPMODE,
 
@@ -106,6 +103,7 @@ enum {
     ID_ADAPT_LAG_SLDR,
     ID_ADAPT_LAG_TEXT,
     ID_MAX_SKIPS,
+    ID_SKIPS_ON,
     ID_BANK_SLDR,
     ID_BANK_TEXT,
     ID_BANK_ON,
@@ -177,8 +175,7 @@ EVT_UPDATE_UI(ID_AA_ENABLE, VtxSceneTabs::OnUpdateAAEnable)
 EVT_CHECKBOX(ID_AVE_ENABLE,VtxSceneTabs::OnAveEnable)
 EVT_UPDATE_UI(ID_AVE_ENABLE, VtxSceneTabs::OnUpdateAveEnable)
 
-EVT_CHECKBOX(ID_CASCADES,VtxSceneTabs::OnCascades)
-EVT_UPDATE_UI(ID_CASCADES, VtxSceneTabs::OnUpdateCascades)
+EVT_CHOICE(ID_SHADOW_MODE,VtxSceneTabs::OnShadowMode)
 
 EVT_CHECKBOX(ID_BIG_KERNEL,VtxSceneTabs::OnBigEnable)
 
@@ -233,8 +230,6 @@ SET_SLIDER_EVENTS(TEX_MIP,VtxSceneTabs,TexMip)
 SET_SLIDER_EVENTS(COLOR_MIP,VtxSceneTabs,ColorMip)
 SET_SLIDER_EVENTS(BUMP_MIP,VtxSceneTabs,BumpMip)
 SET_SLIDER_EVENTS(FREQ_MIP,VtxSceneTabs,FreqMip)
-SET_SLIDER_EVENTS(SHADOW_FOV,VtxSceneTabs,ShadowFov)
-SET_SLIDER_EVENTS(SHADOW_DOV,VtxSceneTabs,ShadowDov)
 
 SET_SLIDER_EVENTS(GRID_SPACING,VtxSceneTabs,GridSpacing)
 SET_SLIDER_EVENTS(CONTOUR_SPACING,VtxSceneTabs,ContourSpacing)
@@ -266,6 +261,7 @@ EVT_UPDATE_UI(ID_HSPEED_SLDR, VtxSceneTabs::OnUpdateSpeed)
 EVT_COMMAND_SCROLL(ID_ADAPT_LAG_SLDR,VtxSceneTabs::OnAdaptLagSlider)
 EVT_TEXT_ENTER(ID_ADAPT_LAG_TEXT,VtxSceneTabs::OnAdaptLagText)
 EVT_CHOICE(ID_MAX_SKIPS,VtxSceneTabs::OnMaxSkips)
+EVT_CHECKBOX(ID_SKIPS_ON,VtxSceneTabs::OnSkipsOn)
 EVT_COMMAND_SCROLL(ID_BANK_SLDR,VtxSceneTabs::OnBankSlider)
 EVT_TEXT_ENTER(ID_BANK_TEXT,VtxSceneTabs::OnBankText)
 EVT_CHECKBOX(ID_BANK_ON,VtxSceneTabs::OnBankOn)
@@ -443,91 +439,88 @@ void VtxSceneTabs::AddRenderTab(wxWindow *panel){
 
 	wxStaticBoxSizer* hdr_controls = new wxStaticBoxSizer(wxHORIZONTAL,panel,wxT("High Dynamic Range"));
 
-	HDRMinSlider=new SliderCtrl(panel,ID_HDRMIN_SLDR,"Min",LABEL2,VALUE2,SLIDER2);
+	HDRMinSlider=new SliderCtrl(panel,ID_HDRMIN_SLDR,"Min",RLABEL,VALUE2,SLIDER2);
 	HDRMinSlider->setRange(0.0,30.0);
 	HDRMinSlider->slider->SetToolTip("Increase range in dark areas");
 
 	hdr_controls->Add(HDRMinSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 
-	HDRMaxSlider=new SliderCtrl(panel,ID_HDRMAX_SLDR,"Max",LABEL2,VALUE2,SLIDER2);
+	HDRMaxSlider=new SliderCtrl(panel,ID_HDRMAX_SLDR,"Max",RLABEL,VALUE2,SLIDER2);
 	HDRMaxSlider->setRange(0.0,10.0);
 	HDRMaxSlider->slider->SetToolTip("Decreases range in light areas");
 
 	hdr_controls->Add(HDRMaxSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
-	boxSizer->Add(hdr_controls, 0, wxALIGN_LEFT|wxALL,0);
+	boxSizer->Add(hdr_controls, 0, wxEXPAND|wxALL,0);
 
 	wxStaticBoxSizer* shadow_controls = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Shadows"));
 
 	wxBoxSizer *hline = new wxBoxSizer(wxHORIZONTAL);
 
-	ShadowBlurSlider=new SliderCtrl(panel,ID_SHADOW_BLUR_SLDR,"Blur",LABEL2,VALUE2,SLIDER2);
-	ShadowBlurSlider->setRange(0.1,2.0);
-	ShadowBlurSlider->slider->SetToolTip("Soften Shadow Edges");
+	ShadowBlurSlider=new SliderCtrl(panel,ID_SHADOW_BLUR_SLDR,"Blur",RLABEL,VALUE2,SLIDER2);
+	ShadowBlurSlider->setRange(0.0,2.0);
+	ShadowBlurSlider->slider->SetToolTip("Soften Shadow Edges. Height: the sun's size "
+		"for the penumbra (0.2: its real size, 0: hard shadows)");
 
 	hline->Add(ShadowBlurSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 	
-	wxStaticText *lbl=new wxStaticText(panel,-1,"Views",wxDefaultPosition,wxSize(-1,-1));
-	hline->Add(lbl, LABEL2, wxALIGN_LEFT|wxTop|wxLEFT,0);
-	hline->AddSpacer(50);
+	// second column: label and value as a slider's (lines up with HDR Max)
+	wxStaticText *lbl=new wxStaticText(panel,-1,"Steps",wxDefaultPosition,wxSize(RLABEL,-1));
+	hline->Add(lbl, 0, wxALIGN_LEFT|wxALL,3);
 	wxString views[]={"1","2","3","4","5","6","7","8"};
 
-	shadow_views=new wxChoice(panel, ID_SHADOW_VIEWS, wxDefaultPosition,wxSize(50,-1),8, views);
+	shadow_views=new wxChoice(panel, ID_SHADOW_VIEWS, wxDefaultPosition,wxSize(VALUE2,-1),8, views);
 	shadow_views->SetSelection(3);
-	
-	hline->Add(shadow_views,0,wxALIGN_LEFT|wxALL,0);
+	shadow_views->SetToolTip("Height: march quality (more: smaller steps, sharper small "
+		"casters; slower). Cascades, Fixed: the number of shadow views. Default 4");
 
-	m_cascades=new wxCheckBox(panel, ID_CASCADES, "Cascades");
-	m_cascades->SetToolTip("Use cascades");
-	hline->Add(m_cascades,0,wxALIGN_LEFT|wxALL,5);
+	hline->Add(shadow_views,0,wxALIGN_LEFT|wxALL,3);
 
-	shadow_controls->Add(hline,0,wxALIGN_LEFT|wxALL,0);
-
-	hline = new wxBoxSizer(wxHORIZONTAL);
-
-	ShadowFovSlider=new SliderCtrl(panel,ID_SHADOW_FOV_SLDR,"FOV",LABEL2,VALUE2,SLIDER2);
-	ShadowFovSlider->setRange(0.5,1.5);
-	ShadowFovSlider->slider->SetToolTip("Light source field of view");
-
-	hline->Add(ShadowFovSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
-
-	ShadowDovSlider=new SliderCtrl(panel,ID_SHADOW_DOV_SLDR,"DOV",LABEL2,VALUE2,SLIDER2);
-	ShadowDovSlider->setRange(0.1,1.5);
-	ShadowDovSlider->slider->SetToolTip("Light source depth of view");
-
-	hline->Add(ShadowDovSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	lbl=new wxStaticText(panel,-1,"Mode",wxDefaultPosition,wxSize(-1,-1));
+	hline->Add(lbl, 0, wxALIGN_LEFT|wxTOP|wxBOTTOM|wxLEFT,3);
+	hline->AddSpacer(10);
+	// order: RasterMgr::SHADOW_HEIGHT, SHADOW_CASCADES, SHADOW_FIXED
+	wxString modes[]={"Height","Cascades","Fixed"};
+	shadow_mode=new wxChoice(panel, ID_SHADOW_MODE, wxDefaultPosition,wxSize(80,-1),3, modes);
+	shadow_mode->SetSelection(RasterMgr::SHADOW_HEIGHT);
+	shadow_mode->SetToolTip("Height: terrain shadows marched through a height map, plants and "
+		"rocks from light view maps fitted to them (default)\n"
+		"Cascades: light view depth maps in eye distance slices\n"
+		"Fixed: light views stepped out from the eye (the original method)\n"
+		"Height and Cascades are for surface views; other views use Fixed");
+	hline->Add(shadow_mode,0,wxALIGN_LEFT|wxALL,3);
 
 	shadow_controls->Add(hline,0,wxALIGN_LEFT|wxALL,0);
-	boxSizer->Add(shadow_controls, 0, wxALIGN_LEFT|wxALL,0);
+	boxSizer->Add(shadow_controls, 0, wxEXPAND|wxALL,0);
 
 	// diffraction spikes of bright point stars (galaxies: Shaders/spikes.h)
 	wxStaticBoxSizer* spike_controls = new wxStaticBoxSizer(wxVERTICAL,panel,wxT("Star Spikes"));
 
 	hline = new wxBoxSizer(wxHORIZONTAL);
-	SpikeAmountSlider=new SliderCtrl(panel,ID_SPIKE_AMOUNT_SLDR,"Amount",LABEL2,VALUE2,SLIDER2);
+	SpikeAmountSlider=new SliderCtrl(panel,ID_SPIKE_AMOUNT_SLDR,"Amount",RLABEL,VALUE2,SLIDER2);
 	SpikeAmountSlider->setRange(0.0,1.0);
 	SpikeAmountSlider->slider->SetToolTip("Diffraction spikes of the bright stars (0: none)\nan artistic effect, as in telescope images:\nthe brighter (bigger) a star the longer its rays");
 	hline->Add(SpikeAmountSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
-	SpikeLengthSlider=new SliderCtrl(panel,ID_SPIKE_LENGTH_SLDR,"Length",LABEL2,VALUE2,SLIDER2);
+	SpikeLengthSlider=new SliderCtrl(panel,ID_SPIKE_LENGTH_SLDR,"Length",RLABEL,VALUE2,SLIDER2);
 	SpikeLengthSlider->setRange(1.0,10.0);
 	SpikeLengthSlider->slider->SetToolTip("Length of the rays of the brightest stars\n(x the size of the star)");
 	hline->Add(SpikeLengthSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
 	spike_controls->Add(hline,0,wxALIGN_LEFT|wxALL,0);
 
 	hline = new wxBoxSizer(wxHORIZONTAL);
-	lbl=new wxStaticText(panel,-1,"Rays",wxDefaultPosition,wxSize(-1,-1));
-	hline->Add(lbl, LABEL2, wxALIGN_LEFT|wxTop|wxLEFT,0);
-	hline->AddSpacer(50);
-	wxString rays[]={"4","6","8"};
-	spike_rays=new wxChoice(panel, ID_SPIKE_RAYS, wxDefaultPosition,wxSize(50,-1),3, rays);
-	spike_rays->SetSelection(0);
-	spike_rays->SetToolTip("Number of rays (8: the diagonal ones fainter)");
-	hline->Add(spike_rays,0,wxALIGN_LEFT|wxALL,0);
-	SpikeAngleSlider=new SliderCtrl(panel,ID_SPIKE_ANGLE_SLDR,"Angle",LABEL2,VALUE2,SLIDER2);
+	SpikeAngleSlider=new SliderCtrl(panel,ID_SPIKE_ANGLE_SLDR,"Angle",RLABEL,VALUE2,SLIDER2);
 	SpikeAngleSlider->setRange(0.0,90.0);
 	SpikeAngleSlider->slider->SetToolTip("Rotation of the rays on the screen (degrees)");
 	hline->Add(SpikeAngleSlider->getSizer(),0,wxALIGN_LEFT|wxALL,0);
+	// second column: label and value as a slider's (lines up with Length)
+	lbl=new wxStaticText(panel,-1,"Rays",wxDefaultPosition,wxSize(RLABEL,-1));
+	hline->Add(lbl, 0, wxALIGN_LEFT|wxALL,3);
+	wxString rays[]={"4","6","8"};
+	spike_rays=new wxChoice(panel, ID_SPIKE_RAYS, wxDefaultPosition,wxSize(VALUE2,-1),3, rays);
+	spike_rays->SetSelection(0);
+	spike_rays->SetToolTip("Number of rays (8: the diagonal ones fainter)");
+	hline->Add(spike_rays,0,wxALIGN_LEFT|wxALL,3);
 	spike_controls->Add(hline,0,wxALIGN_LEFT|wxALL,0);
-	boxSizer->Add(spike_controls, 0, wxALIGN_LEFT|wxALL,0);
+	boxSizer->Add(spike_controls, 0, wxEXPAND|wxALL,0);
 
 	// (on the Display tab before the Motion controls, where they got clipped)
 	hline = new wxBoxSizer(wxHORIZONTAL);
@@ -542,9 +535,9 @@ void VtxSceneTabs::AddRenderTab(wxWindow *panel){
     lightmode=new wxRadioBox(panel,ID_LMODE,wxT("Lighting Model"),wxPoint(-1,-1),wxSize(-1,50),3,
     		lmodes,3,wxRA_SPECIFY_COLS);
 
-    hline->Add(lightmode, 0, wxALIGN_LEFT|wxALL,0);
+    hline->Add(lightmode, 1, wxALL,0);   // (fills the row: to the right edge)
 
-    boxSizer->Add(hline, 0, wxALIGN_LEFT|wxALL,0);
+    boxSizer->Add(hline, 0, wxEXPAND|wxALL,0);
 }
 
 void VtxSceneTabs::AddOptionsTab(wxWindow *panel){
@@ -869,6 +862,11 @@ void VtxSceneTabs::AddDisplayTab(wxWindow *panel){
 		"removed detail a quarter). Larger: faster moving, but the detail ahead lags "
 		"more (e.g. for laying out a movie path). Default 15");
 	hline->Add(AdaptLagSlider->getSizer(),0,wxALIGN_CENTER_VERTICAL|wxALL,0);
+	m_skips_on=new wxCheckBox(panel,ID_SKIPS_ON,"Skip");
+	m_skips_on->SetToolTip("Skip adapting the terrain on some frames while moving, "
+		"playing a path or recording a movie (up to the skips at the right). Off: every "
+		"frame is fully adapted (for a movie, full quality)");
+	hline->Add(m_skips_on,0,wxALIGN_CENTER_VERTICAL|wxLEFT|wxRIGHT,5);
 	wxString skips[11];
 	for(int i=0;i<=10;i++)
 		skips[i]=wxString::Format("%d skips",i);
@@ -884,7 +882,8 @@ void VtxSceneTabs::AddDisplayTab(wxWindow *panel){
 		tskips[i]=wxString::Format("%d on turns",i);
 	m_turn_skips=new wxChoice(panel,ID_TURN_SKIPS,wxDefaultPosition,wxSize(95,-1),11,tskips);
 	m_turn_skips->SetToolTip("Most frames in a row that may skip adapting while the "
-		"view turns (also limited by Lag and the skips at the left). A turn shows "
+		"view turns when auto-moving or playing a path (turning with the keys alone "
+		"adapts every frame; also limited by Lag and the skips at the left). A turn shows "
 		"terrain that was off screen at the last adapt (coarse, lit wrong) until "
 		"the next. Default 1");
 	hline->Add(m_turn_skips,0,wxALIGN_CENTER_VERTICAL|wxLEFT,5);
@@ -1024,6 +1023,8 @@ void VtxSceneTabs::OnUpdateSpeed(wxUpdateUIEvent& event){
 		AdaptLagSlider->setValue(lag);
 	if(m_max_skips->GetSelection()!=TheScene->max_skips)
 		m_max_skips->SetSelection(TheScene->max_skips);
+	if(m_skips_on->GetValue()!=TheScene->skips_on)
+		m_skips_on->SetValue(TheScene->skips_on);
 	if(fabs(TheScene->bank-BankSlider->getValue())>1e-6 || BankSlider->text->GetValue().IsEmpty())
 		BankSlider->setValue(TheScene->bank);
 	if(m_bank_on->GetValue()!=TheScene->bank_on)   // (the space bar changes it)
@@ -1056,6 +1057,9 @@ void VtxSceneTabs::OnAdaptLagText(wxCommandEvent& event){
 	AdaptLagSlider->setValueFromText();
 	AdaptLagSlider->setSliderFromValue();
 	TheScene->adapt_tol=AdaptLagSlider->getValue()/100;
+}
+void VtxSceneTabs::OnSkipsOn(wxCommandEvent& event){
+	TheScene->skips_on=m_skips_on->GetValue();
 }
 void VtxSceneTabs::OnMaxSkips(wxCommandEvent& event){
 	TheScene->max_skips=m_max_skips->GetSelection();
@@ -1209,6 +1213,7 @@ void VtxSceneTabs::updateControls(){
 	use_tmps->SetSelection(TheScene->use_tmps);
 	
 	shadow_views->SetSelection(Raster.shadow_views-1);
+	shadow_mode->SetSelection(Raster.shadow_mode());
 
 	updateSlider(GridSpacingSlider,TheScene->grid_spacing);
 	updateSlider(ContourSpacingSlider,TheScene->contour_spacing);
@@ -1228,8 +1233,6 @@ void VtxSceneTabs::updateControls(){
 	m_curvature->SetValue(Adapt.curve_test());
 
 	updateSlider(ShadowBlurSlider,Raster.shadow_blur);
-	updateSlider(ShadowFovSlider,Raster.shadow_fov);
-	updateSlider(ShadowDovSlider,Raster.shadow_dov);
 	updateSlider(SpikeAmountSlider,TheScene->spike_amount);
 	updateSlider(SpikeLengthSlider,TheScene->spike_length);
 	updateSlider(SpikeAngleSlider,TheScene->spike_angle);

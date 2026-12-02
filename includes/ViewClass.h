@@ -158,9 +158,12 @@ public:
 	// controls in the scene tabs; not saved with views (as hmul, vmul)
 	double adapt_tol;
 	int    max_skips;
+	bool   skips_on;      // skipping enabled (off: adapt every frame, max_skips kept)
+	int    skip_max()     { return skips_on?max_skips:0;}
 	// .. at most turn_skips while the view turns: a turn brings terrain into
 	// view that was off screen at the last adapt (coarse, lit wrong) until
-	// the next one
+	// the next one. Only while auto-moving or playing a path (turning with
+	// the keys alone adapts every frame)
 	int    turn_skips;
 	// auto-move: show frames from a ring of rendered frames at an even rate
 	// instead of as they're made (fast skipped frames, slow adapting ones).
@@ -502,6 +505,8 @@ public:
 	void lookat(Point&,Point&,Point&);
     void fustrum(GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
     void ortho(GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
+    void orthoview(GLdouble w, GLdouble zn, GLdouble zf, Point &e, Point &c, Point &n);
+    void orthobox(GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdouble zn, GLdouble zf, Point &e, Point &c, Point &n);
 	void translate(Point &);
 	void translate(GLdouble x,GLdouble y,GLdouble z);
 	void rotate(GLdouble,GLdouble,GLdouble,GLdouble);
